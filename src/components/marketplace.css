@@ -665,6 +665,12 @@ body:has(.ut-marketplace) #root :has(> .ut-marketplace) {
 .ut-interest-row > div { display: flex; gap: .45rem; flex-wrap: wrap; }
 .ut-interest-row .ut-btn { padding: .45rem .65rem; font-size: .75rem; }
 .ut-load-more { display: flex; justify-content: center; margin: 1.5rem 0 .5rem; }
+.ut-review-form { display: grid; gap: .65rem; margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--ut-border); }
+.ut-review-form textarea { width: 100%; resize: vertical; border: 1px solid var(--ut-border); border-radius: .65rem; padding: .7rem; font: inherit; background: var(--ut-surface); color: inherit; }
+.ut-review-stars { display: flex; gap: .15rem; }
+.ut-review-stars button { border: 0; padding: 0; background: transparent; color: #c5cede; cursor: pointer; font-size: 1.5rem; }
+.ut-review-stars button.is-active { color: #f3ad38; }
+.ut-review-done { margin-top: 1.25rem; color: #27865b; font-weight: 700; }
 .ut-product-modal-content { display: flex; flex-direction: column; justify-content: center; padding: 42px; }
 .ut-product-modal-content h2 { margin: 8px 0 6px; color: #172846; font-size: 32px; line-height: 1.15; letter-spacing: -1px; }
 .ut-product-modal-price { color: #16233b; font-size: 28px; letter-spacing: -.8px; }

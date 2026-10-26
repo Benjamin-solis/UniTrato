@@ -95,6 +95,10 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
   const [profileSaving, setProfileSaving] = useState(false)
   const [reputation, setReputation] = useState<Reputation>({ average: 0, count: 0 })
   const [interests, setInterests] = useState<ProductInterest[]>([])
+  const [confirmedPurchaseIds, setConfirmedPurchaseIds] = useState<Set<string>>(new Set())
+  const [reviewedProductIds, setReviewedProductIds] = useState<Set<string>>(new Set())
+  const [reviewRating, setReviewRating] = useState(5)
+  const [reviewComment, setReviewComment] = useState('')
   const [catalogLimit, setCatalogLimit] = useState(CATALOG_PAGE_SIZE)
   const [hasMoreProducts, setHasMoreProducts] = useState(false)
 
@@ -167,6 +171,12 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
         .from('product_interests').select('id, product_id, buyer_id, status')
         .eq('seller_id', currentUser.user.id).order('created_at', { ascending: false })
       if (!interestError) setInterests((interestRows ?? []) as ProductInterest[])
+      const [{ data: buyerInterests }, { data: ownReviews }] = await Promise.all([
+        supabase.from('product_interests').select('product_id, status').eq('buyer_id', currentUser.user.id).eq('status', 'confirmed'),
+        supabase.from('reviews').select('product_id').eq('reviewer_id', currentUser.user.id),
+      ])
+      setConfirmedPurchaseIds(new Set((buyerInterests ?? []).map((item) => item.product_id)))
+      setReviewedProductIds(new Set((ownReviews ?? []).map((item) => item.product_id)))
     }
     setLoading(false)
   }, [catalogLimit, debouncedSearchTerm, filterCategory, minPrice, maxPrice])
@@ -504,6 +514,25 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
     else {
       setInterests((current) => current.map((item) => item.id === interest.id ? { ...item, status } : item))
       setSuccess(status === 'confirmed' ? 'Venta confirmada. El comprador ya podrá dejar una reseña.' : 'Interés rechazado.')
+    }
+    setBusyId(null)
+  }
+
+  async function submitReview(e: FormEvent<HTMLFormElement>, product: Product) {
+    e.preventDefault()
+    if (!userId || !confirmedPurchaseIds.has(product.id) || reviewedProductIds.has(product.id)) return
+    setBusyId(product.id)
+    setError('')
+    const { error: reviewError } = await supabase.from('reviews').insert({
+      product_id: product.id, reviewer_id: userId, reviewed_user_id: product.seller_id,
+      rating: reviewRating, comment: reviewComment.trim(),
+    })
+    if (reviewError) setError(reviewError.message)
+    else {
+      setReviewedProductIds((current) => new Set(current).add(product.id))
+      setReviewComment('')
+      setReviewRating(5)
+      setSuccess('Reseña publicada. ¡Gracias por ayudar a la comunidad!')
     }
     setBusyId(null)
   }
@@ -855,6 +884,15 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
                     {contactingId === selectedProduct.id ? 'Preparando WhatsApp...' : '◉ Contactar por WhatsApp ↗'}
                   </button>
                 )}
+                {selectedProduct.seller_id !== userId && confirmedPurchaseIds.has(selectedProduct.id) && !reviewedProductIds.has(selectedProduct.id) && <form className="ut-review-form" onSubmit={(e) => void submitReview(e, selectedProduct)}>
+                  <strong>¿Cómo fue tu compra?</strong>
+                  <div className="ut-review-stars" aria-label="Calificación">
+                    {[1, 2, 3, 4, 5].map((value) => <button type="button" key={value} className={value <= reviewRating ? 'is-active' : ''} aria-label={`${value} estrellas`} onClick={() => setReviewRating(value)}>★</button>)}
+                  </div>
+                  <textarea maxLength={500} rows={3} placeholder="Cuéntale a otros estudiantes cómo fue..." value={reviewComment} onChange={(e) => setReviewComment(e.target.value)} />
+                  <button className="ut-btn ut-btn-primary" type="submit" disabled={busyId === selectedProduct.id}>Publicar reseña</button>
+                </form>}
+                {reviewedProductIds.has(selectedProduct.id) && <p className="ut-review-done">✓ Ya dejaste una reseña para esta compra.</p>}
               </div>
             </section>
           </div>

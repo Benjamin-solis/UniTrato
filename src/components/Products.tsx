@@ -526,9 +526,10 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
     if (!userId) return
     setBusyId(interest.id)
     setError('')
-    const { error: updateError } = await supabase.from('product_interests')
-      .update({ status, confirmed_at: status === 'confirmed' ? new Date().toISOString() : null })
-      .eq('id', interest.id).eq('seller_id', userId)
+    const result = status === 'confirmed'
+      ? await supabase.rpc('confirm_product_interest', { p_interest_id: interest.id })
+      : await supabase.from('product_interests').update({ status }).eq('id', interest.id).eq('seller_id', userId)
+    const updateError = result.error
     if (updateError) setError(updateError.message)
     else {
       setInterests((current) => current.map((item) => item.id === interest.id ? { ...item, status } : item))

@@ -5,6 +5,7 @@ import { supabase } from './lib/supabase'
 import Products from './components/Products'
 
 type Step = 'email' | 'code' | 'signed-in'
+type Theme = 'light' | 'dark' | 'system'
 
 const allowedDomains = [
   'miuandes.cl',
@@ -19,6 +20,7 @@ function App() {
   const [message, setMessage] = useState('')
   const [loading, setLoading] = useState(false)
   const [university, setUniversity] = useState('')
+  const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem('unitrato-theme') as Theme) || 'system')
 
   // Detectar si el usuario tiene una sesión activa
   useEffect(() => {
@@ -93,6 +95,15 @@ function App() {
       cancelled = true
     }
   }, [step])
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    localStorage.setItem('unitrato-theme', theme)
+  }, [theme])
+
+  function toggleTheme() {
+    setTheme((current) => current === 'dark' ? 'light' : 'dark')
+  }
 
   // Enviar código de verificación al correo
   async function sendCode(e: FormEvent<HTMLFormElement>) {
@@ -178,6 +189,9 @@ function App() {
             <h1>UniTrato</h1>
             <p>Compraventa verificada entre estudiantes</p>
           </div>
+          <button className="theme-toggle" type="button" onClick={toggleTheme} aria-label="Cambiar tema">
+            {theme === 'dark' ? '☀' : '☾'}
+          </button>
         </header>
       )}
 
@@ -191,6 +205,7 @@ function App() {
           <label className="auth-field-label" htmlFor="institutional-email">Correo institucional</label>
           <input id="institutional-email" className="auth-input" type="email" required
             placeholder="nombre@miuandes.cl" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <label className="auth-remember"><input type="checkbox" defaultChecked /> Mantener mi sesión iniciada en este dispositivo</label>
 
           <button className="auth-submit" disabled={loading} type="submit">
             {loading ? 'Enviando...' : 'Enviar código'}
@@ -235,7 +250,7 @@ function App() {
               Cerrar sesión
             </button>
           </div>
-          <Products />
+          <Products theme={theme} onToggleTheme={toggleTheme} />
         </section>
       )}
 

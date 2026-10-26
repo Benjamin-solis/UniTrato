@@ -14,6 +14,7 @@ type Product = {
   status: 'available' | 'sold' | 'hidden'
   image_path: string | null
   created_at: string
+  imagePaths: string[]
 }
 
 const categories = [
@@ -47,7 +48,9 @@ function publicImageUrl(path: string): string {
   return supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl
 }
 
-export default function Products() {
+type ProductsProps = { theme: 'light' | 'dark' | 'system'; onToggleTheme: () => void }
+
+export default function Products({ theme, onToggleTheme }: ProductsProps) {
   const [products, setProducts] = useState<Product[]>([])
   const [userId, setUserId] = useState<string | null>(null)
   const [userEmail, setUserEmail] = useState('')
@@ -75,8 +78,9 @@ export default function Products() {
   const [description, setDescription] = useState('')
   const [price, setPrice] = useState('')
   const [category, setCategory] = useState('Libros')
-  const [newImage, setNewImage] = useState<File | null>(null)
+  const [newImages, setNewImages] = useState<File[]>([])
   const [previewUrl, setPreviewUrl] = useState('')
+  const [selectedImageIndex, setSelectedImageIndex] = useState(0)
 
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editTitle, setEditTitle] = useState('')
@@ -85,14 +89,14 @@ export default function Products() {
   const [editCategory, setEditCategory] = useState('Libros')
 
   useEffect(() => {
-    if (!newImage) {
+    if (!newImages.length) {
       setPreviewUrl('')
       return
     }
-    const url = URL.createObjectURL(newImage)
+    const url = URL.createObjectURL(newImages[0])
     setPreviewUrl(url)
     return () => URL.revokeObjectURL(url)
-  }, [newImage])
+  }, [newImages])
 
   const loadProducts = useCallback(async () => {
     setLoading(true)
@@ -102,7 +106,23 @@ export default function Products() {
       .order('created_at', { ascending: false })
 
     if (fetchError) setError(fetchError.message)
-    else setProducts((data ?? []) as Product[])
+    else {
+      const rows = data ?? []
+      const { data: imageRows, error: imagesError } = await supabase
+        .from('product_images')
+        .select('id, product_id, image_path, sort_order')
+        .order('sort_order', { ascending: true })
+      if (imagesError && imagesError.code !== '42P01') setError(imagesError.message)
+      const byProduct = (imageRows ?? []).reduce<Record<string, { image_path: string }[]>>((map, image) => {
+          ;(map[image.product_id] ??= []).push(image)
+          return map
+        }, {})
+      setProducts(rows.map((product) => ({
+        ...(product as Product),
+        imagePaths: [product.image_path, ...(byProduct[product.id] ?? []).map((image) => image.image_path)]
+          .filter((path): path is string => Boolean(path)),
+      })))
+    }
     setLoading(false)
   }, [])
 
@@ -252,7 +272,7 @@ export default function Products() {
 
     setSaving(true)
     try {
-      if (newImage) validateImage(newImage)
+      newImages.forEach(validateImage)
       const { data: authData, error: authError } = await supabase.auth.getUser()
       if (authError || !authData.user) throw new Error('Inicia sesión para publicar.')
 
@@ -271,9 +291,19 @@ export default function Products() {
       }
 
       let imageWarning: string | null = null
-      if (newImage) {
+      if (newImages.length) {
         try {
-          imageWarning = await uploadImage(product.id, product.seller_id, newImage)
+          imageWarning = await uploadImage(product.id, product.seller_id, newImages[0])
+          for (const [index, file] of newImages.slice(1).entries()) {
+            const path = `${product.seller_id}/${product.id}/${crypto.randomUUID()}.${imageExtensions[file.type]}`
+            const { error: uploadError } = await supabase.storage.from('product-images')
+              .upload(path, file, { contentType: file.type, upsert: false })
+            if (uploadError) throw new Error(uploadError.message)
+            const { error: imageError } = await supabase.from('product_images').insert({
+              product_id: product.id, seller_id: product.seller_id, image_path: path, sort_order: index + 1,
+            })
+            if (imageError) throw new Error(imageError.message)
+          }
         } catch (photoError) {
           imageWarning = errorText(photoError)
         }
@@ -283,7 +313,7 @@ export default function Products() {
       setDescription('')
       setPrice('')
       setCategory('Libros')
-      setNewImage(null)
+      setNewImages([])
       setCatalogTab('mine')
       setActivePage('catalog')
       await loadProducts()
@@ -452,8 +482,12 @@ export default function Products() {
     setBusyId(null)
   }
 
+  const effectiveTheme = theme === 'system'
+    ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+    : theme
+
   return (
-    <section className="ut-marketplace">
+    <section className="ut-marketplace" data-theme={effectiveTheme}>
       <div className="ut-container">
         <header className="ut-nav" aria-label="Navegación del marketplace">
           <div className="ut-brand">
@@ -472,6 +506,9 @@ export default function Products() {
           </nav>
           <button className="ut-btn ut-btn-primary ut-new-listing" type="button"
             onClick={() => setActivePage('publish')}>+ Publicar</button>
+          <button className="ut-theme-button" type="button" onClick={onToggleTheme} aria-label="Cambiar tema">
+            {theme === 'dark' ? '☀' : '☾'}
+          </button>
         </header>
 
         <section className="ut-hero">
@@ -553,9 +590,10 @@ export default function Products() {
                   <select id="ut-category" value={category} onChange={(e) => setCategory(e.target.value)}>
                     {categories.map((item) => <option key={item} value={item}>{item}</option>)}
                   </select></div>
-                <div className="ut-field ut-field-full"><label htmlFor="ut-image">Fotografía (opcional, máximo 5 MB)</label>
-                  <input id="ut-image" type="file" accept="image/jpeg,image/png,image/webp"
-                    onChange={(e) => setNewImage(e.target.files?.[0] ?? null)} />
+                  <div className="ut-field ut-field-full"><label htmlFor="ut-image">Fotografías (opcional, hasta 5 MB cada una)</label>
+                  <input id="ut-image" type="file" multiple accept="image/jpeg,image/png,image/webp"
+                    onChange={(e) => setNewImages(Array.from(e.target.files ?? []))} />
+                  {newImages.length > 0 && <small className="ut-file-hint">{newImages.length} {newImages.length === 1 ? 'fotografía seleccionada' : 'fotografías seleccionadas'}</small>}
                   {previewUrl && <img className="ut-image-preview" src={previewUrl} alt="Vista previa del producto" />}</div>
               </div>
               <div className="ut-form-footer"><span>Tu publicación se asociará a tu cuenta universitaria.</span>
@@ -635,11 +673,11 @@ export default function Products() {
                     return (
                       <article key={product.id} className="ut-product-card">
                         <div className="ut-product-media ut-product-clickable" role="button" tabIndex={0}
-                          onClick={() => setSelectedProduct(product)}
-                          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setSelectedProduct(product) }}
+                          onClick={() => { setSelectedImageIndex(0); setSelectedProduct(product) }}
+                          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { setSelectedImageIndex(0); setSelectedProduct(product) } }}
                           aria-label={`Ver detalles de ${product.title}`}>
-                          {product.image_path
-                            ? <img src={publicImageUrl(product.image_path)} alt={product.title} loading="lazy" />
+                          {product.imagePaths[0]
+                            ? <img src={publicImageUrl(product.imagePaths[0])} alt={product.title} loading="lazy" />
                             : <div className="ut-product-placeholder" aria-label="Producto sin fotografía"><span aria-hidden="true">▧</span><small>Sin fotografía</small></div>}
                           <span className={`ut-product-status ${product.status === 'sold' ? 'ut-status-sold' : product.status === 'hidden' ? 'ut-status-hidden' : ''}`}>
                             {product.status === 'sold' ? 'Vendido' : product.status === 'hidden' ? 'Oculto' : 'Disponible'}
@@ -647,7 +685,7 @@ export default function Products() {
                         </div>
                         <div className="ut-product-body">
                           <span className="ut-product-category">{product.category}</span>
-                          <h3><button type="button" className="ut-product-title-button" onClick={() => setSelectedProduct(product)}>{product.title}</button></h3>
+                          <h3><button type="button" className="ut-product-title-button" onClick={() => { setSelectedImageIndex(0); setSelectedProduct(product) }}>{product.title}</button></h3>
                           <strong className="ut-product-price">${product.price_clp.toLocaleString('es-CL')}</strong>
                           <p className="ut-product-description">{product.description || 'Sin descripción adicional.'}</p>
                           <div className="ut-university"><span aria-hidden="true">◈</span> {universityBySeller[product.seller_id] ?? 'Universidad no disponible'}</div>
@@ -708,9 +746,13 @@ export default function Products() {
               <button type="button" className="ut-product-modal-close" aria-label="Cerrar detalles"
                 onClick={() => setSelectedProduct(null)}>×</button>
               <div className="ut-product-modal-image">
-                {selectedProduct.image_path
-                  ? <img src={publicImageUrl(selectedProduct.image_path)} alt={selectedProduct.title} />
+                {selectedProduct.imagePaths[selectedImageIndex]
+                  ? <img src={publicImageUrl(selectedProduct.imagePaths[selectedImageIndex])} alt={selectedProduct.title} />
                   : <div className="ut-product-placeholder"><span aria-hidden="true">▧</span><small>Sin fotografía</small></div>}
+                {selectedProduct.imagePaths.length > 1 && <div className="ut-product-thumbnails" aria-label="Galería de fotografías">
+                  {selectedProduct.imagePaths.map((path, index) => <button type="button" key={path} className={index === selectedImageIndex ? 'is-selected' : ''}
+                    onClick={() => setSelectedImageIndex(index)}><img src={publicImageUrl(path)} alt={`Fotografía ${index + 1}`} /></button>)}
+                </div>}
               </div>
               <div className="ut-product-modal-content">
                 <span className="ut-product-category">{selectedProduct.category}</span>

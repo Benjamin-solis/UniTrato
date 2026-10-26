@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { supabase } from '../lib/supabase'
@@ -10,58 +9,45 @@ type Product = {
   description: string
   price_clp: number
   category: string
-  status: string
+  status: 'available' | 'sold' | 'hidden'
   image_path: string | null
 }
 
 const categories = [
-  'Libros',
-  'Tecnología',
-  'Ropa',
-  'Muebles',
-  'Deportes',
-  'Otros',
+  'Libros', 'Tecnología', 'Ropa', 'Muebles', 'Deportes', 'Otros',
 ]
-
-const MAX_IMAGE_SIZE = 5 * 1024 * 1024
-
 const imageExtensions: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
   'image/webp': 'webp',
 }
+const MAX_IMAGE_SIZE = 5 * 1024 * 1024
 
-function getErrorMessage(error: unknown): string {
-  return error instanceof Error
-    ? error.message
-    : 'Ha ocurrido un error inesperado.'
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : 'Ocurrió un error inesperado.'
 }
 
 function validateImage(file: File): void {
   if (!imageExtensions[file.type]) {
     throw new Error('Solo se permiten imágenes JPG, PNG o WebP.')
   }
-
-  if (file.size > MAX_IMAGE_SIZE) {
-    throw new Error('La fotografía no puede superar los 5 MB.')
-  }
-
-  if (file.size === 0) {
-    throw new Error('La fotografía está vacía.')
+  if (file.size === 0 || file.size > MAX_IMAGE_SIZE) {
+    throw new Error('La imagen debe pesar entre 1 byte y 5 MB.')
   }
 }
 
-function getImageUrl(path: string): string {
-  const { data } = supabase.storage
-    .from('product-images')
-    .getPublicUrl(path)
-
-  return data.publicUrl
+function publicImageUrl(path: string): string {
+  return supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl
 }
 
 export default function Products() {
   const [products, setProducts] = useState<Product[]>([])
   const [userId, setUserId] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
 
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
@@ -70,90 +56,58 @@ export default function Products() {
   const [newImage, setNewImage] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState('')
 
-  const [saving, setSaving] = useState(false)
-  const [uploadingId, setUploadingId] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editTitle, setEditTitle] = useState('')
+  const [editDescription, setEditDescription] = useState('')
+  const [editPrice, setEditPrice] = useState('')
+  const [editCategory, setEditCategory] = useState('Libros')
 
-  const [error, setError] = useState('')
-  const [success, setSuccess] = useState('')
-
-  // Crear vista previa de la fotografía
   useEffect(() => {
     if (!newImage) {
       setPreviewUrl('')
       return
     }
-
     const url = URL.createObjectURL(newImage)
     setPreviewUrl(url)
-
     return () => URL.revokeObjectURL(url)
   }, [newImage])
 
-  // Consultar las publicaciones disponibles
   const loadProducts = useCallback(async () => {
     setLoading(true)
-
     const { data, error: fetchError } = await supabase
       .from('products')
-      .select(`
-        id,
-        seller_id,
-        title,
-        description,
-        price_clp,
-        category,
-        status,
-        image_path
-      `)
-      .eq('status', 'available')
+      .select('id, seller_id, title, description, price_clp, category, status, image_path')
       .order('created_at', { ascending: false })
 
-    if (fetchError) {
-      setError(fetchError.message)
-    } else {
-      setProducts(data ?? [])
-    }
-
+    if (fetchError) setError(fetchError.message)
+    else setProducts((data ?? []) as Product[])
     setLoading(false)
   }, [])
 
   useEffect(() => {
-    async function initialize() {
-      const { data } = await supabase.auth.getUser()
+    void supabase.auth.getUser().then(({ data }) => {
       setUserId(data.user?.id ?? null)
-    }
-
-    void initialize()
+    })
     void loadProducts()
   }, [loadProducts])
 
-  // Subir una fotografía a la carpeta
-  // del usuario y del producto
-  async function uploadProductImage(
+  // Siempre crea un archivo nuevo. Si ya había foto, la elimina DESPUÉS
+  // de actualizar el producto para no dejar la publicación sin imagen.
+  async function uploadImage(
     productId: string,
-    file: File,
     sellerId: string,
-  ) {
+    file: File,
+    previousPath: string | null = null,
+  ): Promise<string | null> {
     validateImage(file)
-
     const extension = imageExtensions[file.type]
-    const imageId = crypto.randomUUID()
-
-    const path = `${sellerId}/${productId}/${imageId}.${extension}`
+    const path = `${sellerId}/${productId}/${crypto.randomUUID()}.${extension}`
 
     const { error: uploadError } = await supabase.storage
       .from('product-images')
-      .upload(path, file, {
-        contentType: file.type,
-        upsert: false,
-      })
+      .upload(path, file, { contentType: file.type, upsert: false })
+    if (uploadError) throw new Error(uploadError.message)
 
-    if (uploadError) {
-      throw new Error(uploadError.message)
-    }
-
-    // Guardar la ruta de la foto en products
     const { error: updateError } = await supabase
       .from('products')
       .update({ image_path: path })
@@ -163,42 +117,40 @@ export default function Products() {
       .single()
 
     if (updateError) {
-      throw new Error(
-        'La imagen se subió, pero no se pudo asociar al producto: ' +
-        updateError.message,
-      )
+      await supabase.storage.from('product-images').remove([path])
+      throw new Error('No se pudo asociar la fotografía: ' + updateError.message)
     }
+
+    if (previousPath) {
+      const { error: cleanupError } = await supabase.storage
+        .from('product-images')
+        .remove([previousPath])
+      if (cleanupError) {
+        return 'La foto nueva se guardó, pero no se pudo borrar la anterior de Storage.'
+      }
+    }
+    return null
   }
 
-  // Crear una publicación nueva
   async function publishProduct(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     setError('')
     setSuccess('')
-
     const priceNumber = Number(price)
-
     if (!Number.isSafeInteger(priceNumber) || priceNumber <= 0) {
       setError('Ingresa un precio válido en pesos chilenos.')
       return
     }
-
     if (title.trim().length < 3 || title.trim().length > 100) {
       setError('El título debe tener entre 3 y 100 caracteres.')
       return
     }
 
+    setSaving(true)
     try {
       if (newImage) validateImage(newImage)
-
-      setSaving(true)
-
-      const { data: authData, error: authError } =
-        await supabase.auth.getUser()
-
-      if (authError || !authData.user) {
-        throw new Error('Debes iniciar sesión para publicar.')
-      }
+      const { data: authData, error: authError } = await supabase.auth.getUser()
+      if (authError || !authData.user) throw new Error('Inicia sesión para publicar.')
 
       const { data: product, error: insertError } = await supabase
         .from('products')
@@ -208,26 +160,18 @@ export default function Products() {
           price_clp: priceNumber,
           category,
         })
-        .select('id')
+        .select('id, seller_id')
         .single()
-
       if (insertError || !product) {
-        throw new Error(
-          insertError?.message ?? 'No se pudo crear la publicación.',
-        )
+        throw new Error(insertError?.message ?? 'No se pudo crear el producto.')
       }
 
-      let imageWarning = ''
-
+      let imageWarning: string | null = null
       if (newImage) {
         try {
-          await uploadProductImage(
-            product.id,
-            newImage,
-            authData.user.id,
-          )
-        } catch (imageError) {
-          imageWarning = getErrorMessage(imageError)
+          imageWarning = await uploadImage(product.id, product.seller_id, newImage)
+        } catch (photoError) {
+          imageWarning = errorText(photoError)
         }
       }
 
@@ -236,218 +180,251 @@ export default function Products() {
       setPrice('')
       setCategory('Libros')
       setNewImage(null)
-
       await loadProducts()
-
-      if (imageWarning) {
-        setSuccess('Producto publicado, pero sin fotografía.')
-        setError(imageWarning)
-      } else {
-        setSuccess('¡Producto publicado correctamente!')
-      }
+      setSuccess(imageWarning ? 'Producto creado, pero revisa su foto.' : '¡Producto publicado!')
+      if (imageWarning) setError(imageWarning)
     } catch (err) {
-      setError(getErrorMessage(err))
+      setError(errorText(err))
     } finally {
       setSaving(false)
     }
   }
 
-  // Agregar fotografía a una publicación existente
-  async function addImageToProduct(product: Product, file: File) {
+  function beginEdit(product: Product) {
     setError('')
     setSuccess('')
+    setEditingId(product.id)
+    setEditTitle(product.title)
+    setEditDescription(product.description)
+    setEditPrice(String(product.price_clp))
+    setEditCategory(product.category)
+  }
 
-    if (!userId || product.seller_id !== userId) {
-      setError('No puedes modificar este producto.')
+  async function saveEdit(e: FormEvent<HTMLFormElement>, product: Product) {
+    e.preventDefault()
+    if (product.seller_id !== userId) return
+
+    const amount = Number(editPrice)
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
+      setError('El precio debe ser un entero positivo.')
       return
     }
+    if (editTitle.trim().length < 3 || editTitle.trim().length > 100) {
+      setError('El título debe tener entre 3 y 100 caracteres.')
+      return
+    }
+    setBusyId(product.id)
+    setError('')
+    setSuccess('')
+    const { error: updateError } = await supabase
+      .from('products')
+      .update({
+        title: editTitle.trim(),
+        description: editDescription.trim(),
+        price_clp: amount,
+        category: editCategory,
+      })
+      .eq('id', product.id)
+      .eq('seller_id', userId)
+      .select('id')
+      .single()
 
-    try {
-      validateImage(file)
-      setUploadingId(product.id)
-
-      await uploadProductImage(product.id, file, userId)
+    if (updateError) setError(updateError.message)
+    else {
+      setEditingId(null)
       await loadProducts()
+      setSuccess('Publicación actualizada.')
+    }
+    setBusyId(null)
+  }
 
-      setSuccess('¡Fotografía agregada correctamente!')
+  async function toggleSold(product: Product) {
+    if (product.seller_id !== userId) return
+    setBusyId(product.id)
+    setError('')
+    setSuccess('')
+    const nextStatus = product.status === 'available' ? 'sold' : 'available'
+    const { error: updateError } = await supabase
+      .from('products')
+      .update({ status: nextStatus })
+      .eq('id', product.id)
+      .eq('seller_id', userId)
+      .select('id')
+      .single()
+
+    if (updateError) setError(updateError.message)
+    else {
+      await loadProducts()
+      setSuccess(nextStatus === 'sold' ? 'Producto marcado como vendido.' : 'Producto disponible nuevamente.')
+    }
+    setBusyId(null)
+  }
+
+  async function changeImage(product: Product, file: File) {
+    if (product.seller_id !== userId || !userId) return
+    setBusyId(product.id)
+    setError('')
+    setSuccess('')
+    try {
+      const warning = await uploadImage(product.id, userId, file, product.image_path)
+      await loadProducts()
+      setSuccess('Fotografía actualizada.')
+      if (warning) setError(warning)
     } catch (err) {
-      setError(getErrorMessage(err))
+      setError(errorText(err))
     } finally {
-      setUploadingId(null)
+      setBusyId(null)
     }
   }
 
+  async function deleteProduct(product: Product) {
+    if (product.seller_id !== userId || !userId) return
+    if (!window.confirm(`¿Eliminar definitivamente "${product.title}"?`)) return
+
+    setBusyId(product.id)
+    setError('')
+    setSuccess('')
+    const { error: deleteError } = await supabase
+      .from('products')
+      .delete()
+      .eq('id', product.id)
+      .eq('seller_id', userId)
+      .select('id')
+      .single()
+
+    if (deleteError) {
+      setError(deleteError.message)
+    } else {
+      setEditingId(null)
+      // El producto ya fue eliminado. La política de Storage se basa
+      // en owner_id y la carpeta, de modo que aún permite borrar su foto.
+      if (product.image_path) {
+        const { error: storageError } = await supabase.storage
+          .from('product-images')
+          .remove([product.image_path])
+        if (storageError) {
+          setError('Se eliminó el producto, pero falta limpiar su imagen en Storage: ' + storageError.message)
+        }
+      }
+      await loadProducts()
+      setSuccess('Publicación eliminada.')
+    }
+    setBusyId(null)
+  }
+
   return (
-    <section style={{ marginTop: 40 }}>
+    <section style={{ marginTop: 40, textAlign: 'left' }}>
       <h2>Publicar un producto</h2>
+      <form onSubmit={publishProduct} style={{ display: 'grid', gap: 12 }}>
+        <label htmlFor="title">Nombre</label>
+        <input id="title" required minLength={3} maxLength={100}
+          value={title} onChange={(e) => setTitle(e.target.value)} />
 
-      <form
-        onSubmit={publishProduct}
-        style={{ display: 'grid', gap: 12 }}
-      >
-        <label htmlFor="product-title">Nombre del producto</label>
-        <input
-          id="product-title"
-          type="text"
-          required
-          minLength={3}
-          maxLength={100}
-          placeholder="Ej: iPhone 15"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
+        <label htmlFor="description">Descripción</label>
+        <textarea id="description" rows={3} maxLength={2000}
+          value={description} onChange={(e) => setDescription(e.target.value)} />
 
-        <label htmlFor="product-description">Descripción</label>
-        <textarea
-          id="product-description"
-          rows={4}
-          maxLength={2000}
-          placeholder="Estado y detalles del producto..."
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-        />
+        <label htmlFor="price">Precio (CLP)</label>
+        <input id="price" required type="number" min={1} step={1}
+          value={price} onChange={(e) => setPrice(e.target.value)} />
 
-        <label htmlFor="product-price">Precio (CLP)</label>
-        <input
-          id="product-price"
-          type="number"
-          min={1}
-          step={1}
-          required
-          placeholder="150000"
-          value={price}
-          onChange={(e) => setPrice(e.target.value)}
-        />
-
-        <label htmlFor="product-category">Categoría</label>
-        <select
-          id="product-category"
-          value={category}
-          onChange={(e) => setCategory(e.target.value)}
-        >
-          {categories.map((item) => (
-            <option key={item} value={item}>
-              {item}
-            </option>
-          ))}
+        <label htmlFor="category">Categoría</label>
+        <select id="category" value={category} onChange={(e) => setCategory(e.target.value)}>
+          {categories.map((item) => <option key={item}>{item}</option>)}
         </select>
 
-        <label htmlFor="product-image">
-          Fotografía del producto (opcional)
-        </label>
-        <input
-          id="product-image"
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          onChange={(e) => {
-            setNewImage(e.target.files?.[0] ?? null)
-          }}
-        />
-
-        {previewUrl && (
-          <img
-            src={previewUrl}
-            alt="Vista previa del producto"
-            style={{
-              width: '100%',
-              maxHeight: 260,
-              objectFit: 'contain',
-              borderRadius: 12,
-            }}
-          />
-        )}
+        <label htmlFor="image">Fotografía (opcional, máximo 5 MB)</label>
+        <input id="image" type="file" accept="image/jpeg,image/png,image/webp"
+          onChange={(e) => setNewImage(e.target.files?.[0] ?? null)} />
+        {previewUrl && <img src={previewUrl} alt="Vista previa"
+          style={{ width: '100%', maxHeight: 260, objectFit: 'contain' }} />}
 
         <button type="submit" disabled={saving}>
           {saving ? 'Publicando...' : 'Publicar producto'}
         </button>
       </form>
 
-      {error && (
-        <p role="alert" style={{ color: '#f87171' }}>
-          {error}
-        </p>
-      )}
-
-      {success && (
-        <p role="status" style={{ color: '#4ade80' }}>
-          {success}
-        </p>
-      )}
+      {error && <p role="alert" style={{ color: '#f87171' }}>{error}</p>}
+      {success && <p role="status" style={{ color: '#4ade80' }}>{success}</p>}
 
       <hr style={{ margin: '32px 0' }} />
-
-      <h2>Productos disponibles</h2>
-
+      <h2>Productos disponibles y mis publicaciones</h2>
       {loading && <p>Cargando productos...</p>}
+      {!loading && products.length === 0 && <p>No hay publicaciones todavía.</p>}
 
-      {!loading && products.length === 0 && (
-        <p>Todavía no hay publicaciones disponibles.</p>
-      )}
+      {products.map((product) => {
+        const mine = product.seller_id === userId
+        const busy = busyId === product.id
 
-      {products.map((product) => (
-        <article
-          key={product.id}
-          style={{
-            border: '1px solid #555',
-            borderRadius: 12,
-            padding: 16,
-            marginBottom: 16,
-            textAlign: 'left',
-          }}
-        >
-          {product.image_path && (
-            <img
-              src={getImageUrl(product.image_path)}
-              alt={product.title}
-              loading="lazy"
-              style={{
-                width: '100%',
-                maxHeight: 280,
-                objectFit: 'contain',
-                borderRadius: 10,
-              }}
-            />
-          )}
+        return (
+          <article key={product.id} style={{ border: '1px solid #555', borderRadius: 12,
+            padding: 16, marginBottom: 16 }}>
+            {product.image_path && <img src={publicImageUrl(product.image_path)}
+              alt={product.title} loading="lazy"
+              style={{ width: '100%', maxHeight: 280, objectFit: 'contain', borderRadius: 10 }} />}
 
-          <h3>{product.title}</h3>
-          <p>{product.description}</p>
+            <h3>{product.title}</h3>
+            <p>{product.description}</p>
+            <p><strong>${product.price_clp.toLocaleString('es-CL')}</strong></p>
+            <p>Categoría: {product.category}</p>
+            <p>Estado: {product.status === 'sold' ? 'Vendido' :
+              product.status === 'hidden' ? 'Oculto' : 'Disponible'}</p>
 
-          <p>
-            <strong>
-              ${product.price_clp.toLocaleString('es-CL')}
-            </strong>
-          </p>
+            {mine && (
+              <div style={{ display: 'grid', gap: 12 }}>
+                <strong>Administrar mi publicación</strong>
+                <button type="button" disabled={busy}
+                  onClick={() => editingId === product.id ? setEditingId(null) : beginEdit(product)}>
+                  {editingId === product.id ? 'Cancelar edición' : 'Editar datos'}
+                </button>
 
-          <p>Categoría: {product.category}</p>
-          <p>Estado: Disponible</p>
+                {editingId === product.id && (
+                  <form onSubmit={(e) => void saveEdit(e, product)}
+                    style={{ display: 'grid', gap: 8 }}>
+                    <label>Título</label>
+                    <input required minLength={3} maxLength={100} value={editTitle}
+                      onChange={(e) => setEditTitle(e.target.value)} />
+                    <label>Descripción</label>
+                    <textarea maxLength={2000} rows={3} value={editDescription}
+                      onChange={(e) => setEditDescription(e.target.value)} />
+                    <label>Precio (CLP)</label>
+                    <input required type="number" min={1} step={1} value={editPrice}
+                      onChange={(e) => setEditPrice(e.target.value)} />
+                    <label>Categoría</label>
+                    <select value={editCategory} onChange={(e) => setEditCategory(e.target.value)}>
+                      {categories.map((item) => <option key={item}>{item}</option>)}
+                    </select>
+                    <button type="submit" disabled={busy}>
+                      {busy ? 'Guardando...' : 'Guardar cambios'}
+                    </button>
+                  </form>
+                )}
 
-          {product.seller_id === userId &&
-            !product.image_path && (
-              <div>
                 <label>
-                  Agregar fotografía
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    disabled={uploadingId === product.id}
+                  {product.image_path ? 'Cambiar fotografía' : 'Agregar fotografía'}
+                  <input type="file" accept="image/jpeg,image/png,image/webp"
+                    disabled={busy}
                     onChange={(e) => {
                       const file = e.target.files?.[0]
                       e.target.value = ''
-
-                      if (file) {
-                        void addImageToProduct(product, file)
-                      }
-                    }}
-                  />
+                      if (file) void changeImage(product, file)
+                    }} />
                 </label>
-
-                {uploadingId === product.id && (
-                  <p>Subiendo fotografía...</p>
-                )}
+                <button type="button" disabled={busy}
+                  onClick={() => void toggleSold(product)}>
+                  {product.status === 'available' ? 'Marcar como vendido' : 'Volver a publicar'}
+                </button>
+                <button type="button" disabled={busy}
+                  onClick={() => void deleteProduct(product)}
+                  style={{ color: '#ef4444' }}>
+                  Eliminar publicación
+                </button>
+                {busy && <p>Procesando...</p>}
               </div>
             )}
-        </article>
-      ))}
+          </article>
+        )
+      })}
     </section>
   )
 }

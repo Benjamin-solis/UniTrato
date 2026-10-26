@@ -148,6 +148,14 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
     if (filterCategory !== 'all') productsQuery = productsQuery.eq('category', filterCategory)
     if (minimum !== null && Number.isFinite(minimum)) productsQuery = productsQuery.gte('price_clp', minimum)
     if (maximum !== null && Number.isFinite(maximum)) productsQuery = productsQuery.lte('price_clp', maximum)
+    if (filterUniversity !== 'all') {
+      const university = universities.find((item) => item.name === filterUniversity)
+      if (university) {
+        const { data: universityProfiles } = await supabase.from('profiles').select('id').eq('university_id', university.id)
+        const sellerIds = (universityProfiles ?? []).map((profile) => profile.id)
+        productsQuery = sellerIds.length ? productsQuery.in('seller_id', sellerIds) : productsQuery.eq('seller_id', '00000000-0000-0000-0000-000000000000')
+      }
+    }
     const sortColumn = sortOrder === 'recent' ? 'created_at' : 'price_clp'
     const { data, error: fetchError } = await productsQuery
       .order(sortColumn, { ascending: sortOrder === 'price-asc' }).range(0, catalogLimit - 1)
@@ -193,7 +201,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
       setReviewedProductIds(new Set((ownReviews ?? []).map((item) => item.product_id)))
     }
     setLoading(false)
-  }, [catalogLimit, debouncedSearchTerm, filterCategory, minPrice, maxPrice, sortOrder])
+  }, [catalogLimit, debouncedSearchTerm, filterCategory, filterUniversity, minPrice, maxPrice, sortOrder, universities])
 
   useEffect(() => {
     void supabase.auth.getUser().then(async ({ data }) => {
@@ -538,7 +546,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
     setError('')
     const result = status === 'confirmed'
       ? await supabase.rpc('confirm_product_interest', { p_interest_id: interest.id })
-      : await supabase.from('product_interests').update({ status }).eq('id', interest.id).eq('seller_id', userId)
+      : await supabase.rpc('reject_product_interest', { p_interest_id: interest.id })
     const updateError = result.error
     if (updateError) setError(updateError.message)
     else {

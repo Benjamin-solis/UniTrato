@@ -355,6 +355,13 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
         throw new Error('Este vendedor aún no habilita el contacto por WhatsApp.')
       }
 
+      const { error: interestError } = await supabase.from('product_interests').upsert({
+        product_id: product.id,
+        buyer_id: userId,
+        seller_id: product.seller_id,
+      }, { onConflict: 'product_id,buyer_id', ignoreDuplicates: true })
+      if (interestError && interestError.code !== '42P01') throw new Error(interestError.message)
+
       const message = `¡Hola! Vi tu publicación de ${product.title} en UniTrato por $${product.price_clp.toLocaleString('es-CL')}. ¿Sigue disponible?`
       const url = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`
       if (tab) tab.location.replace(url)

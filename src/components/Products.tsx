@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { supabase } from '../lib/supabase'
 import WhatsAppSettings from './WhatsAppSettings'
+import './marketplace.css'
 
 type Product = {
   id: string
@@ -26,6 +27,7 @@ const imageExtensions: Record<string, string> = {
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024
 
 type CatalogTab = 'explore' | 'mine'
+type ActivePage = 'catalog' | 'publish' | 'settings' | 'profile'
 type SortOrder = 'recent' | 'price-asc' | 'price-desc'
 
 function errorText(error: unknown): string {
@@ -48,9 +50,11 @@ function publicImageUrl(path: string): string {
 export default function Products() {
   const [products, setProducts] = useState<Product[]>([])
   const [userId, setUserId] = useState<string | null>(null)
+  const [userEmail, setUserEmail] = useState('')
   const [universities, setUniversities] = useState<{ id: string; name: string }[]>([])
   const [universityBySeller, setUniversityBySeller] = useState<Record<string, string>>({})
   const [catalogTab, setCatalogTab] = useState<CatalogTab>('explore')
+  const [activePage, setActivePage] = useState<ActivePage>('catalog')
   const [searchTerm, setSearchTerm] = useState('')
   const [filterCategory, setFilterCategory] = useState('all')
   const [filterUniversity, setFilterUniversity] = useState('all')
@@ -63,6 +67,9 @@ export default function Products() {
   const [contactingId, setContactingId] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null)
+  const [profileName, setProfileName] = useState('')
+  const [profileSaving, setProfileSaving] = useState(false)
 
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
@@ -100,8 +107,14 @@ export default function Products() {
   }, [])
 
   useEffect(() => {
-    void supabase.auth.getUser().then(({ data }) => {
-      setUserId(data.user?.id ?? null)
+    void supabase.auth.getUser().then(async ({ data }) => {
+      const id = data.user?.id ?? null
+      setUserId(id)
+      setUserEmail(data.user?.email ?? '')
+      if (id) {
+        const { data: profile } = await supabase.from('profiles').select('display_name').eq('id', id).maybeSingle()
+        setProfileName(profile?.display_name ?? '')
+      }
     })
     void loadProducts()
 
@@ -131,6 +144,27 @@ export default function Products() {
     }
     void loadUniversityLookup()
   }, [loadProducts])
+
+  async function saveProfile(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (!userId) return
+    setProfileSaving(true)
+    setError('')
+    setSuccess('')
+    const name = profileName.trim()
+    if (name.length > 60) {
+      setError('El nombre visible no puede superar los 60 caracteres.')
+      setProfileSaving(false)
+      return
+    }
+    const { error: profileError } = await supabase.from('profiles').update({ display_name: name || null }).eq('id', userId)
+    if (profileError) setError(profileError.message)
+    else {
+      setProfileName(name)
+      setSuccess('Perfil actualizado correctamente.')
+    }
+    setProfileSaving(false)
+  }
 
   // Filtros del catálogo: las publicaciones vendidas solo se muestran a su dueño
   // en "Mis publicaciones". Los filtros son locales para el MVP.
@@ -250,6 +284,8 @@ export default function Products() {
       setPrice('')
       setCategory('Libros')
       setNewImage(null)
+      setCatalogTab('mine')
+      setActivePage('catalog')
       await loadProducts()
       setSuccess(imageWarning ? 'Producto creado, pero revisa su foto.' : '¡Producto publicado!')
       if (imageWarning) setError(imageWarning)
@@ -417,197 +453,284 @@ export default function Products() {
   }
 
   return (
-    <section style={{ marginTop: 40, textAlign: 'left' }}>
-      <WhatsAppSettings />
-      <h2>Publicar un producto</h2>
-      <form onSubmit={publishProduct} style={{ display: 'grid', gap: 12 }}>
-        <label htmlFor="title">Nombre</label>
-        <input id="title" required minLength={3} maxLength={100}
-          value={title} onChange={(e) => setTitle(e.target.value)} />
-
-        <label htmlFor="description">Descripción</label>
-        <textarea id="description" rows={3} maxLength={2000}
-          value={description} onChange={(e) => setDescription(e.target.value)} />
-
-        <label htmlFor="price">Precio (CLP)</label>
-        <input id="price" required type="number" min={1} step={1}
-          value={price} onChange={(e) => setPrice(e.target.value)} />
-
-        <label htmlFor="category">Categoría</label>
-        <select id="category" value={category} onChange={(e) => setCategory(e.target.value)}>
-          {categories.map((item) => <option key={item}>{item}</option>)}
-        </select>
-
-        <label htmlFor="image">Fotografía (opcional, máximo 5 MB)</label>
-        <input id="image" type="file" accept="image/jpeg,image/png,image/webp"
-          onChange={(e) => setNewImage(e.target.files?.[0] ?? null)} />
-        {previewUrl && <img src={previewUrl} alt="Vista previa"
-          style={{ width: '100%', maxHeight: 260, objectFit: 'contain' }} />}
-
-        <button type="submit" disabled={saving}>
-          {saving ? 'Publicando...' : 'Publicar producto'}
-        </button>
-      </form>
-
-      {error && <p role="alert" style={{ color: '#f87171' }}>{error}</p>}
-      {success && <p role="status" style={{ color: '#4ade80' }}>{success}</p>}
-
-      <hr style={{ margin: '32px 0' }} />
-      <h2>Explorar productos</h2>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-        <button type="button" aria-pressed={catalogTab === 'explore'}
-          onClick={() => setCatalogTab('explore')}>
-          Explorar
-        </button>
-        <button type="button" aria-pressed={catalogTab === 'mine'}
-          onClick={() => setCatalogTab('mine')}>
-          Mis publicaciones
-        </button>
-      </div>
-
-      <div style={{ display: 'grid', gap: 10, marginBottom: 24 }}>
-        <label htmlFor="search-products">Buscar por nombre o descripción</label>
-        <input id="search-products" type="search" placeholder="Ej: iPhone, apuntes, bicicleta"
-          value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
-
-        <label htmlFor="category-filter">Categoría</label>
-        <select id="category-filter" value={filterCategory}
-          onChange={(e) => setFilterCategory(e.target.value)}>
-          <option value="all">Todas las categorías</option>
-          {categories.map((item) => <option key={item} value={item}>{item}</option>)}
-        </select>
-
-        <label htmlFor="university-filter">Universidad del vendedor</label>
-        <select id="university-filter" value={filterUniversity}
-          onChange={(e) => setFilterUniversity(e.target.value)}>
-          <option value="all">Todas las universidades</option>
-          {universities.map((university) => (
-            <option key={university.id} value={university.name}>{university.name}</option>
-          ))}
-        </select>
-
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          <div style={{ display: 'grid', gap: 6 }}>
-            <label htmlFor="min-price">Precio mínimo</label>
-            <input id="min-price" type="number" min={0} step={1} placeholder="0"
-              value={minPrice} onChange={(e) => setMinPrice(e.target.value)} />
+    <section className="ut-marketplace">
+      <div className="ut-container">
+        <header className="ut-nav" aria-label="Navegación del marketplace">
+          <div className="ut-brand">
+            <span className="ut-brand-icon" aria-hidden="true">U</span>
+            <div className="ut-brand-copy"><strong>UniTrato</strong><small>Tu comunidad, tu mercado</small></div>
           </div>
-          <div style={{ display: 'grid', gap: 6 }}>
-            <label htmlFor="max-price">Precio máximo</label>
-            <input id="max-price" type="number" min={0} step={1} placeholder="150000"
-              value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} />
+          <nav className="ut-nav-links" aria-label="Secciones de UniTrato">
+            <button type="button" className={activePage === 'catalog' && catalogTab === 'explore' ? 'ut-nav-active' : ''}
+              onClick={() => { setCatalogTab('explore'); setActivePage('catalog') }}>Explorar</button>
+            <button type="button" className={activePage === 'catalog' && catalogTab === 'mine' ? 'ut-nav-active' : ''}
+              onClick={() => { setCatalogTab('mine'); setActivePage('catalog') }}>Mis publicaciones</button>
+            <button type="button" className={activePage === 'settings' ? 'ut-nav-active' : ''}
+              onClick={() => setActivePage('settings')}>Mi contacto</button>
+            <button type="button" className={activePage === 'profile' ? 'ut-nav-active' : ''}
+              onClick={() => setActivePage('profile')}>Mi perfil</button>
+          </nav>
+          <button className="ut-btn ut-btn-primary ut-new-listing" type="button"
+            onClick={() => setActivePage('publish')}>+ Publicar</button>
+        </header>
+
+        <section className="ut-hero">
+          <div className="ut-hero-content">
+            <span className="ut-eyebrow"><span className="ut-dot" /> Hecho para estudiantes</span>
+            <h2>Lo que necesitas, <em>más cerca de ti.</em></h2>
+            <p>Compra y vende dentro de tu comunidad universitaria. Descubre oportunidades, revisa la universidad del vendedor y coordina por WhatsApp.</p>
+            <div className="ut-hero-actions">
+              <button type="button" className="ut-btn ut-btn-white"
+                onClick={() => { setCatalogTab('explore'); setActivePage('catalog') }}>Explorar productos <span aria-hidden="true">↗</span></button>
+              <button type="button" className="ut-btn ut-btn-outline-white"
+                onClick={() => setActivePage('publish')}>Vender un producto</button>
+            </div>
           </div>
+          <div className="ut-hero-visual" aria-hidden="true">
+            <div className="ut-hero-ring ut-ring-one" />
+            <div className="ut-hero-ring ut-ring-two" />
+            <div className="ut-float-card ut-float-a"><span>📚</span><strong>Apuntes y libros</strong><small>Entre estudiantes</small></div>
+            <div className="ut-float-card ut-float-b"><span>📱</span><strong>Tecnología</strong><small>Encuentra oportunidades</small></div>
+            <div className="ut-float-pill">✓ Correo universitario</div>
+          </div>
+        </section>
+
+        <div className="ut-trust-strip" aria-label="Características de UniTrato">
+          <span>✓ Acceso con correo institucional</span>
+          <span>▧ Fotografías de productos</span>
+          <span>◉ Contacto directo por WhatsApp</span>
         </div>
 
-        <label htmlFor="sort-order">Ordenar por</label>
-        <select id="sort-order" value={sortOrder}
-          onChange={(e) => setSortOrder(e.target.value as SortOrder)}>
-          <option value="recent">Más recientes</option>
-          <option value="price-asc">Menor precio</option>
-          <option value="price-desc">Mayor precio</option>
-        </select>
-        <button type="button" onClick={() => {
-          setSearchTerm('')
-          setFilterCategory('all')
-          setFilterUniversity('all')
-          setMinPrice('')
-          setMaxPrice('')
-          setSortOrder('recent')
-        }}>Limpiar filtros</button>
-      </div>
+        {error && <div className="ut-alert ut-alert-error" role="alert"><span>{error}</span>
+          {activePage === 'catalog' && <button type="button" className="ut-alert-action" onClick={() => void loadProducts()}>Reintentar</button>}
+        </div>}
+        {success && <div className="ut-alert ut-alert-success" role="status">{success}</div>}
 
-      {loading ? <p>Cargando productos...</p> : (
-        <p>{visibleProducts.length} {visibleProducts.length === 1 ? 'producto encontrado' : 'productos encontrados'}</p>
-      )}
-      {!loading && visibleProducts.length === 0 && (
-        <p>No hay productos que coincidan con los filtros.</p>
-      )}
+        {activePage === 'settings' && (
+          <div className="ut-content-block">
+            <div className="ut-section-heading"><div><span className="ut-kicker">TU PERFIL</span>
+              <h2>Mi contacto</h2><p>Decide si los compradores pueden comunicarse contigo mediante WhatsApp.</p></div></div>
+            <WhatsAppSettings />
+          </div>
+        )}
 
-      {visibleProducts.map((product) => {
-        const mine = product.seller_id === userId
-        const busy = busyId === product.id
+        {activePage === 'profile' && (
+          <div className="ut-content-block">
+            <div className="ut-section-heading"><div><span className="ut-kicker">TU CUENTA</span>
+              <h2>Mi perfil</h2><p>Personaliza cómo te ven otros estudiantes en UniTrato.</p></div></div>
+            <form className="ut-panel ut-profile-panel" onSubmit={(e) => void saveProfile(e)}>
+              <div className="ut-profile-avatar" aria-hidden="true">{(profileName || 'U').charAt(0).toUpperCase()}</div>
+              <div className="ut-profile-fields">
+                <div className="ut-field"><label htmlFor="ut-display-name">Nombre visible</label>
+                  <input id="ut-display-name" maxLength={60} placeholder="Ej. Benjamín Solís" value={profileName}
+                    onChange={(e) => setProfileName(e.target.value)} /></div>
+                <div className="ut-profile-info"><span>Correo verificado</span><strong>{userEmail || 'Sesión verificada'}</strong></div>
+                <div className="ut-profile-info"><span>Universidad</span><strong>{universityBySeller[userId ?? ''] ?? 'Universidad verificada'}</strong></div>
+              </div>
+              <button className="ut-btn ut-btn-primary" type="submit" disabled={profileSaving}>{profileSaving ? 'Guardando...' : 'Guardar cambios'}</button>
+            </form>
+          </div>
+        )}
 
-        return (
-          <article key={product.id} style={{ border: '1px solid #555', borderRadius: 12,
-            padding: 16, marginBottom: 16 }}>
-            {product.image_path && <img src={publicImageUrl(product.image_path)}
-              alt={product.title} loading="lazy"
-              style={{ width: '100%', maxHeight: 280, objectFit: 'contain', borderRadius: 10 }} />}
+        {activePage === 'publish' && (
+          <div className="ut-content-block ut-publish-wrapper">
+            <div className="ut-section-heading"><div><span className="ut-kicker">NUEVA PUBLICACIÓN</span>
+              <h2>Publica algo increíble</h2><p>Agrega los detalles necesarios para que otros estudiantes encuentren tu producto.</p></div>
+              <button type="button" className="ut-btn ut-btn-light" onClick={() => setActivePage('catalog')}>← Volver al catálogo</button>
+            </div>
+            <form onSubmit={publishProduct} className="ut-panel ut-publish-form">
+              <div className="ut-form-grid">
+                <div className="ut-field ut-field-full"><label htmlFor="ut-title">Nombre del producto</label>
+                  <input id="ut-title" required minLength={3} maxLength={100} placeholder="Ej. iPhone 15, libro de cálculo..."
+                    value={title} onChange={(e) => setTitle(e.target.value)} /></div>
+                <div className="ut-field ut-field-full"><label htmlFor="ut-description">Descripción</label>
+                  <textarea id="ut-description" rows={4} maxLength={2000} placeholder="Estado, detalles y lo que incluye..."
+                    value={description} onChange={(e) => setDescription(e.target.value)} /></div>
+                <div className="ut-field"><label htmlFor="ut-price">Precio (CLP)</label>
+                  <input id="ut-price" required type="number" min={1} step={1} placeholder="150000"
+                    value={price} onChange={(e) => setPrice(e.target.value)} /></div>
+                <div className="ut-field"><label htmlFor="ut-category">Categoría</label>
+                  <select id="ut-category" value={category} onChange={(e) => setCategory(e.target.value)}>
+                    {categories.map((item) => <option key={item} value={item}>{item}</option>)}
+                  </select></div>
+                <div className="ut-field ut-field-full"><label htmlFor="ut-image">Fotografía (opcional, máximo 5 MB)</label>
+                  <input id="ut-image" type="file" accept="image/jpeg,image/png,image/webp"
+                    onChange={(e) => setNewImage(e.target.files?.[0] ?? null)} />
+                  {previewUrl && <img className="ut-image-preview" src={previewUrl} alt="Vista previa del producto" />}</div>
+              </div>
+              <div className="ut-form-footer"><span>Tu publicación se asociará a tu cuenta universitaria.</span>
+                <button className="ut-btn ut-btn-primary" type="submit" disabled={saving}>{saving ? 'Publicando...' : 'Publicar producto →'}</button></div>
+            </form>
+          </div>
+        )}
 
-            <h3>{product.title}</h3>
-            <p>{product.description}</p>
-            <p><strong>${product.price_clp.toLocaleString('es-CL')}</strong></p>
-            <p>Categoría: {product.category}</p>
-            <p>Universidad: {universityBySeller[product.seller_id] ?? 'No disponible'}</p>
-            <p>Estado: {product.status === 'sold' ? 'Vendido' :
-              product.status === 'hidden' ? 'Oculto' : 'Disponible'}</p>
+        {activePage === 'catalog' && (
+          <main id="ut-catalog" className="ut-content-block">
+            <div className="ut-section-heading ut-catalog-heading">
+              <div><span className="ut-kicker">MARKETPLACE UNIVERSITARIO</span>
+                <h2>{catalogTab === 'explore' ? 'Explora el catálogo' : 'Mis publicaciones'}</h2>
+                <p>{catalogTab === 'explore' ? 'Encuentra eso que buscas dentro de tu comunidad.' : 'Gestiona tus productos, precios y fotografías.'}</p></div>
+              <button type="button" className="ut-btn ut-btn-primary ut-desktop-publish"
+                onClick={() => setActivePage('publish')}>+ Nueva publicación</button>
+            </div>
 
-            {!mine && product.status === 'available' && (
-              <button type="button"
-                disabled={contactingId === product.id}
-                onClick={() => void contactSeller(product)}
-                style={{ backgroundColor: '#138a55', color: 'white', marginBottom: 14 }}>
-                {contactingId === product.id
-                  ? 'Preparando WhatsApp...'
-                  : 'Contactar al vendedor por WhatsApp'}
-              </button>
-            )}
+            <div className="ut-catalog-layout">
+              <aside className="ut-panel ut-filters" aria-label="Filtros de productos">
+                <div className="ut-filters-head"><h3>Filtros</h3><span aria-hidden="true">☷</span></div>
+                <div className="ut-field"><label htmlFor="ut-search">Buscar</label>
+                  <input id="ut-search" type="search" placeholder="¿Qué estás buscando?"
+                    value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} /></div>
+                <div className="ut-field"><label htmlFor="ut-filter-category">Categoría</label>
+                  <select id="ut-filter-category" value={filterCategory}
+                    onChange={(e) => setFilterCategory(e.target.value)}>
+                    <option value="all">Todas las categorías</option>
+                    {categories.map((item) => <option key={item} value={item}>{item}</option>)}
+                  </select></div>
+                <div className="ut-field"><label htmlFor="ut-filter-university">Universidad</label>
+                  <select id="ut-filter-university" value={filterUniversity}
+                    onChange={(e) => setFilterUniversity(e.target.value)}>
+                    <option value="all">Todas las universidades</option>
+                    {universities.map((university) => <option key={university.id} value={university.name}>{university.name}</option>)}
+                  </select></div>
+                <div className="ut-field"><label>Rango de precio</label>
+                  <div className="ut-range"><input aria-label="Precio mínimo" type="number" min={0} step={1} placeholder="Mínimo"
+                      value={minPrice} onChange={(e) => setMinPrice(e.target.value)} />
+                    <input aria-label="Precio máximo" type="number" min={0} step={1} placeholder="Máximo"
+                      value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} /></div></div>
+                <button type="button" className="ut-clear" onClick={() => {
+                  setSearchTerm(''); setFilterCategory('all'); setFilterUniversity('all'); setMinPrice(''); setMaxPrice(''); setSortOrder('recent')
+                }}>Limpiar filtros ↺</button>
+              </aside>
 
-            {mine && (
-              <div style={{ display: 'grid', gap: 12 }}>
-                <strong>Administrar mi publicación</strong>
-                <button type="button" disabled={busy}
-                  onClick={() => editingId === product.id ? setEditingId(null) : beginEdit(product)}>
-                  {editingId === product.id ? 'Cancelar edición' : 'Editar datos'}
-                </button>
-
-                {editingId === product.id && (
-                  <form onSubmit={(e) => void saveEdit(e, product)}
-                    style={{ display: 'grid', gap: 8 }}>
-                    <label>Título</label>
-                    <input required minLength={3} maxLength={100} value={editTitle}
-                      onChange={(e) => setEditTitle(e.target.value)} />
-                    <label>Descripción</label>
-                    <textarea maxLength={2000} rows={3} value={editDescription}
-                      onChange={(e) => setEditDescription(e.target.value)} />
-                    <label>Precio (CLP)</label>
-                    <input required type="number" min={1} step={1} value={editPrice}
-                      onChange={(e) => setEditPrice(e.target.value)} />
-                    <label>Categoría</label>
-                    <select value={editCategory} onChange={(e) => setEditCategory(e.target.value)}>
-                      {categories.map((item) => <option key={item}>{item}</option>)}
-                    </select>
-                    <button type="submit" disabled={busy}>
-                      {busy ? 'Guardando...' : 'Guardar cambios'}
-                    </button>
-                  </form>
+              <section className="ut-results" aria-label="Resultados del catálogo">
+                <div className="ut-results-toolbar">
+                  <div className="ut-segmented" role="group" aria-label="Tipo de publicaciones">
+                    <button type="button" aria-pressed={catalogTab === 'explore'}
+                      onClick={() => setCatalogTab('explore')}>Explorar</button>
+                    <button type="button" aria-pressed={catalogTab === 'mine'}
+                      onClick={() => setCatalogTab('mine')}>Mis publicaciones</button>
+                  </div>
+                  <div className="ut-sort"><label htmlFor="ut-sort-order">Ordenar:</label>
+                    <select id="ut-sort-order" value={sortOrder} onChange={(e) => setSortOrder(e.target.value as SortOrder)}>
+                      <option value="recent">Más recientes</option><option value="price-asc">Menor precio</option>
+                      <option value="price-desc">Mayor precio</option>
+                    </select></div>
+                </div>
+                <p className="ut-result-count" aria-live="polite">{loading ? 'Cargando productos...' : `${visibleProducts.length} ${visibleProducts.length === 1 ? 'producto encontrado' : 'productos encontrados'}`}</p>
+                {!loading && visibleProducts.length === 0 && (
+                  <div className="ut-empty"><span aria-hidden="true">⌕</span><h3>No encontramos productos</h3>
+                    <p>Prueba ajustando los filtros o publica el primero.</p>
+                    <button type="button" className="ut-btn ut-btn-primary" onClick={() => setActivePage('publish')}>Publicar producto</button>
+                  </div>
                 )}
 
-                <label>
-                  {product.image_path ? 'Cambiar fotografía' : 'Agregar fotografía'}
-                  <input type="file" accept="image/jpeg,image/png,image/webp"
-                    disabled={busy}
-                    onChange={(e) => {
-                      const file = e.target.files?.[0]
-                      e.target.value = ''
-                      if (file) void changeImage(product, file)
-                    }} />
-                </label>
-                <button type="button" disabled={busy}
-                  onClick={() => void toggleSold(product)}>
-                  {product.status === 'available' ? 'Marcar como vendido' : 'Volver a publicar'}
-                </button>
-                <button type="button" disabled={busy}
-                  onClick={() => void deleteProduct(product)}
-                  style={{ color: '#ef4444' }}>
-                  Eliminar publicación
-                </button>
-                {busy && <p>Procesando...</p>}
+                {loading ? (
+                  <div className="ut-products-grid" aria-label="Cargando productos" aria-busy="true">
+                    {[1, 2, 3].map((item) => <div className="ut-product-skeleton" key={item}><div /><span /><span /><span /></div>)}
+                  </div>
+                ) : <div className="ut-products-grid">
+                  {visibleProducts.map((product) => {
+                    const mine = product.seller_id === userId
+                    const busy = busyId === product.id
+                    return (
+                      <article key={product.id} className="ut-product-card">
+                        <div className="ut-product-media ut-product-clickable" role="button" tabIndex={0}
+                          onClick={() => setSelectedProduct(product)}
+                          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setSelectedProduct(product) }}
+                          aria-label={`Ver detalles de ${product.title}`}>
+                          {product.image_path
+                            ? <img src={publicImageUrl(product.image_path)} alt={product.title} loading="lazy" />
+                            : <div className="ut-product-placeholder" aria-label="Producto sin fotografía"><span aria-hidden="true">▧</span><small>Sin fotografía</small></div>}
+                          <span className={`ut-product-status ${product.status === 'sold' ? 'ut-status-sold' : product.status === 'hidden' ? 'ut-status-hidden' : ''}`}>
+                            {product.status === 'sold' ? 'Vendido' : product.status === 'hidden' ? 'Oculto' : 'Disponible'}
+                          </span>
+                        </div>
+                        <div className="ut-product-body">
+                          <span className="ut-product-category">{product.category}</span>
+                          <h3><button type="button" className="ut-product-title-button" onClick={() => setSelectedProduct(product)}>{product.title}</button></h3>
+                          <strong className="ut-product-price">${product.price_clp.toLocaleString('es-CL')}</strong>
+                          <p className="ut-product-description">{product.description || 'Sin descripción adicional.'}</p>
+                          <div className="ut-university"><span aria-hidden="true">◈</span> {universityBySeller[product.seller_id] ?? 'Universidad no disponible'}</div>
+                          {!mine && product.status === 'available' && (
+                            <button type="button" className="ut-btn ut-whatsapp" disabled={contactingId === product.id}
+                              onClick={() => void contactSeller(product)}>
+                              {contactingId === product.id ? 'Preparando WhatsApp...' : '◉ Contactar por WhatsApp ↗'}
+                            </button>
+                          )}
+                          {mine && <details className="ut-owner-controls">
+                            <summary className="ut-owner-toggle">
+                              <span>⚙ Administrar publicación</span>
+                              <span className="ut-owner-chevron" aria-hidden="true">⌄</span>
+                            </summary>
+                            <div className="ut-owner-panel">
+                              <button className="ut-btn ut-btn-light ut-action-full" type="button" disabled={busy}
+                                onClick={() => editingId === product.id ? setEditingId(null) : beginEdit(product)}>
+                                {editingId === product.id ? 'Cancelar edición' : '✎ Editar datos'}</button>
+                              {editingId === product.id && (
+                                <form className="ut-edit-form" onSubmit={(e) => void saveEdit(e, product)}>
+                                  <label>Título<input required minLength={3} maxLength={100} value={editTitle}
+                                    onChange={(e) => setEditTitle(e.target.value)} /></label>
+                                  <label>Descripción<textarea maxLength={2000} rows={3} value={editDescription}
+                                    onChange={(e) => setEditDescription(e.target.value)} /></label>
+                                  <label>Precio (CLP)<input required type="number" min={1} step={1} value={editPrice}
+                                    onChange={(e) => setEditPrice(e.target.value)} /></label>
+                                  <label>Categoría<select value={editCategory} onChange={(e) => setEditCategory(e.target.value)}>
+                                    {categories.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
+                                  <button className="ut-btn ut-btn-primary" type="submit" disabled={busy}>{busy ? 'Guardando...' : 'Guardar cambios'}</button>
+                                </form>
+                              )}
+                              <label className="ut-photo-change" aria-label={product.image_path ? 'Cambiar fotografía' : 'Agregar fotografía'}>
+                                <span>▣ {product.image_path ? 'Cambiar fotografía' : 'Agregar fotografía'}</span>
+                                <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy}
+                                  onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void changeImage(product, file) }} />
+                              </label>
+                              <div className="ut-owner-actions">
+                                <button className="ut-btn ut-btn-light" type="button" disabled={busy} onClick={() => void toggleSold(product)}>
+                                  {product.status === 'available' ? 'Marcar vendido' : 'Volver a publicar'}</button>
+                                <button className="ut-btn ut-btn-danger" type="button" disabled={busy} onClick={() => void deleteProduct(product)}>Eliminar</button>
+                              </div>
+                              {busy && <p className="ut-result-count">Procesando...</p>}
+                            </div>
+                          </details>}
+                        </div>
+                      </article>
+                    )
+                  })}
+                </div>}
+              </section>
+            </div>
+          </main>
+        )}
+        {selectedProduct && (
+          <div className="ut-product-modal-backdrop" role="presentation" onClick={() => setSelectedProduct(null)}>
+            <section className="ut-product-modal" role="dialog" aria-modal="true" aria-labelledby="ut-product-modal-title"
+              onClick={(e) => e.stopPropagation()}>
+              <button type="button" className="ut-product-modal-close" aria-label="Cerrar detalles"
+                onClick={() => setSelectedProduct(null)}>×</button>
+              <div className="ut-product-modal-image">
+                {selectedProduct.image_path
+                  ? <img src={publicImageUrl(selectedProduct.image_path)} alt={selectedProduct.title} />
+                  : <div className="ut-product-placeholder"><span aria-hidden="true">▧</span><small>Sin fotografía</small></div>}
               </div>
-            )}
-          </article>
-        )
-      })}
+              <div className="ut-product-modal-content">
+                <span className="ut-product-category">{selectedProduct.category}</span>
+                <h2 id="ut-product-modal-title">{selectedProduct.title}</h2>
+                <strong className="ut-product-modal-price">${selectedProduct.price_clp.toLocaleString('es-CL')}</strong>
+                <p className="ut-product-modal-description">{selectedProduct.description || 'El vendedor no agregó una descripción adicional.'}</p>
+                <div className="ut-product-modal-university"><span aria-hidden="true">◈</span>
+                  {universityBySeller[selectedProduct.seller_id] ?? 'Universidad no disponible'}</div>
+                {selectedProduct.seller_id !== userId && selectedProduct.status === 'available' && (
+                  <button type="button" className="ut-btn ut-whatsapp" disabled={contactingId === selectedProduct.id}
+                    onClick={() => void contactSeller(selectedProduct)}>
+                    {contactingId === selectedProduct.id ? 'Preparando WhatsApp...' : '◉ Contactar por WhatsApp ↗'}
+                  </button>
+                )}
+              </div>
+            </section>
+          </div>
+        )}
+        <footer className="ut-footer"><strong>UniTrato</strong><span>Compraventa entre estudiantes universitarios.</span><small>Coordina siempre en lugares seguros y revisa el producto antes de pagar.</small></footer>
+      </div>
     </section>
   )
 }

@@ -90,43 +90,25 @@ export default function WhatsAppSettings() {
   }
 
   return (
-    <section style={{ border: '1px solid #555', padding: 16, borderRadius: 12, marginBottom: 28 }}>
-      <h2>Contacto de vendedor por WhatsApp</h2>
-      <p style={{ fontSize: 14 }}>
-        Opcional. Solo compradores con sesión iniciada podrán abrir WhatsApp
-        desde tus publicaciones disponibles. Al hacerlo, podrán conocer tu número.
-        No es una cuenta verificada por UniTrato.
-      </p>
-
+    <section className="ut-panel ut-contact-settings">
+      <h3>WhatsApp del vendedor</h3>
+      <p>Este contacto es opcional. Solo usuarios con sesión iniciada podrán solicitar tu número al contactar una publicación disponible. El número será visible para quien abra WhatsApp; UniTrato no comprueba su titularidad.</p>
       {loading ? <p>Cargando contacto...</p> : (
-        <form onSubmit={(e) => void saveContact(e)} style={{ display: 'grid', gap: 12 }}>
-          <label htmlFor="seller-whatsapp">Tu celular chileno</label>
-          <input
-            id="seller-whatsapp"
-            type="tel"
-            autoComplete="tel"
-            placeholder="+56 9 1234 5678"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-          />
-          <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-            <input
-              type="checkbox"
-              checked={enabled}
-              onChange={(e) => setEnabled(e.target.checked)}
-            />
-            <span>
-              Autorizo que compradores universitarios autenticados obtengan mi número
-              al presionar «Contactar por WhatsApp» en mis publicaciones disponibles.
-            </span>
+        <form onSubmit={(e) => void saveContact(e)}>
+          <div className="ut-field"><label htmlFor="seller-whatsapp">Tu celular chileno</label>
+            <input id="seller-whatsapp" type="tel" autoComplete="tel" placeholder="+56 9 1234 5678"
+              value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
+          <label className="ut-setting-check"><input type="checkbox" checked={enabled}
+              onChange={(e) => setEnabled(e.target.checked)} />
+            <span>Autorizo que otros estudiantes autenticados obtengan mi número al presionar «Contactar por WhatsApp» en mis publicaciones disponibles.</span>
           </label>
-          <button type="submit" disabled={saving}>
-            {saving ? 'Guardando...' : 'Guardar contacto'}
+          <button className="ut-btn ut-btn-primary" type="submit" disabled={saving}>
+            {saving ? 'Guardando...' : 'Guardar configuración'}
           </button>
         </form>
       )}
-      {message && <p role="status" style={{ color: '#4ade80' }}>{message}</p>}
-      {error && <p role="alert" style={{ color: '#f87171' }}>{error}</p>}
+      {message && <div className="ut-alert ut-alert-success" role="status">{message}</div>}
+      {error && <div className="ut-alert ut-alert-error" role="alert">{error}</div>}
     </section>
   )
 }

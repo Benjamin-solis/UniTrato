@@ -593,6 +593,37 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
     }
   }
 
+  async function addImages(product: Product, files: File[]) {
+    if (product.seller_id !== userId || !userId || !files.length) return
+    setBusyId(product.id)
+    setError('')
+    setSuccess('')
+    try {
+      files.forEach(validateImage)
+      for (const [index, file] of files.entries()) {
+        const optimizedFile = await compressImage(file)
+        const path = `${userId}/${product.id}/${crypto.randomUUID()}.${imageExtensions[file.type]}`
+        const { error: uploadError } = await supabase.storage.from('product-images')
+          .upload(path, optimizedFile, { contentType: optimizedFile.type, upsert: false })
+        if (uploadError) throw new Error(uploadError.message)
+        const { error: imageError } = await supabase.from('product_images').insert({
+          product_id: product.id, seller_id: userId, image_path: path,
+          sort_order: product.imagePaths.length + index,
+        })
+        if (imageError) {
+          await supabase.storage.from('product-images').remove([path])
+          throw new Error(imageError.message)
+        }
+      }
+      await loadProducts()
+      setSuccess(`${files.length === 1 ? 'Foto agregada' : `${files.length} fotos agregadas`} a la publicación.`)
+    } catch (err) {
+      setError(errorText(err))
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   async function deleteProduct(product: Product) {
     if (product.seller_id !== userId || !userId) return
     if (!window.confirm(`¿Eliminar definitivamente "${product.title}"?`)) return
@@ -878,10 +909,15 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
                                     <button type="button" className="ut-btn ut-btn-light" disabled={busy} onClick={() => void updateInterest(interest, 'rejected')}>Rechazar</button></div>
                                 </div>)}
                               </div>}
-                              <label className="ut-photo-change" aria-label={product.image_path ? 'Cambiar fotografía' : 'Agregar fotografía'}>
-                                <span>▣ {product.image_path ? 'Cambiar fotografía' : 'Agregar fotografía'}</span>
+                              <label className="ut-photo-change" aria-label={product.image_path ? 'Cambiar fotografía principal' : 'Agregar fotografía principal'}>
+                                <span>▣ {product.image_path ? 'Cambiar foto principal' : 'Agregar foto principal'}</span>
                                 <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy}
                                   onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void changeImage(product, file) }} />
+                              </label>
+                              <label className="ut-photo-change" aria-label="Agregar más fotografías">
+                                <span>＋ Agregar más fotos</span>
+                                <input type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={busy}
+                                  onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ''; if (files.length) void addImages(product, files) }} />
                               </label>
                               <div className="ut-owner-actions">
                                 <button className="ut-btn ut-btn-light" type="button" disabled={busy} onClick={() => void toggleSold(product)}>

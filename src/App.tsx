@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { supabase } from './lib/supabase'
+import Products from './components/Products'
 
 type Step = 'email' | 'code' | 'signed-in'
 
@@ -251,7 +252,7 @@ function App() {
             <strong>Universidad:</strong>{' '}
             {university || 'Cargando universidad...'}
           </p>
-
+          <Products />
           <button onClick={signOut}>
             Cerrar sesión
           </button>

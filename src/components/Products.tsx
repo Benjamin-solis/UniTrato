@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { supabase } from '../lib/supabase'
+import WhatsAppSettings from './WhatsAppSettings'
 
 type Product = {
   id: string
@@ -59,6 +60,7 @@ export default function Products() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [contactingId, setContactingId] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
 
@@ -258,6 +260,40 @@ export default function Products() {
     }
   }
 
+  // Abrir WhatsApp únicamente si el vendedor autorizó compartir su contacto.
+  async function contactSeller(product: Product) {
+    if (product.seller_id === userId || product.status !== 'available') return
+
+    setError('')
+    setSuccess('')
+    setContactingId(product.id)
+
+    // Abrir inmediatamente evita que el navegador bloquee la pestaña
+    // cuando finaliza la consulta asíncrona a Supabase.
+    const tab = window.open('about:blank', '_blank')
+    if (tab) tab.opener = null
+
+    try {
+      const { data: phone, error: contactError } = await supabase
+        .rpc('get_product_whatsapp', { p_product_id: product.id })
+
+      if (contactError) throw new Error(contactError.message)
+      if (typeof phone !== 'string' || !/^569\d{8}$/.test(phone)) {
+        throw new Error('Este vendedor aún no habilita el contacto por WhatsApp.')
+      }
+
+      const message = `¡Hola! Vi tu publicación de ${product.title} en UniTrato por $${product.price_clp.toLocaleString('es-CL')}. ¿Sigue disponible?`
+      const url = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`
+      if (tab) tab.location.replace(url)
+      else window.location.assign(url)
+    } catch (err) {
+      tab?.close()
+      setError(errorText(err))
+    } finally {
+      setContactingId(null)
+    }
+  }
+
   function beginEdit(product: Product) {
     setError('')
     setSuccess('')
@@ -382,6 +418,7 @@ export default function Products() {
 
   return (
     <section style={{ marginTop: 40, textAlign: 'left' }}>
+      <WhatsAppSettings />
       <h2>Publicar un producto</h2>
       <form onSubmit={publishProduct} style={{ display: 'grid', gap: 12 }}>
         <label htmlFor="title">Nombre</label>
@@ -504,6 +541,17 @@ export default function Products() {
             <p>Universidad: {universityBySeller[product.seller_id] ?? 'No disponible'}</p>
             <p>Estado: {product.status === 'sold' ? 'Vendido' :
               product.status === 'hidden' ? 'Oculto' : 'Disponible'}</p>
+
+            {!mine && product.status === 'available' && (
+              <button type="button"
+                disabled={contactingId === product.id}
+                onClick={() => void contactSeller(product)}
+                style={{ backgroundColor: '#138a55', color: 'white', marginBottom: 14 }}>
+                {contactingId === product.id
+                  ? 'Preparando WhatsApp...'
+                  : 'Contactar al vendedor por WhatsApp'}
+              </button>
+            )}
 
             {mine && (
               <div style={{ display: 'grid', gap: 12 }}>

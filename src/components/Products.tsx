@@ -78,6 +78,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
   const [catalogTab, setCatalogTab] = useState<CatalogTab>('explore')
   const [activePage, setActivePage] = useState<ActivePage>('catalog')
   const [searchTerm, setSearchTerm] = useState('')
+  const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('')
   const [filterCategory, setFilterCategory] = useState('all')
   const [filterUniversity, setFilterUniversity] = useState('all')
   const [minPrice, setMinPrice] = useState('')
@@ -112,6 +113,11 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
   const [editCategory, setEditCategory] = useState('Libros')
 
   useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearchTerm(searchTerm), 350)
+    return () => window.clearTimeout(timer)
+  }, [searchTerm])
+
+  useEffect(() => {
     if (!newImages.length) {
       setPreviewUrl('')
       return
@@ -126,7 +132,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
     let productsQuery = supabase
       .from('products')
       .select('id, seller_id, title, description, price_clp, category, status, image_path, created_at')
-    const term = searchTerm.trim().replace(/[(),]/g, ' ')
+    const term = debouncedSearchTerm.trim().replace(/[(),]/g, ' ')
     const minimum = minPrice.trim() === '' ? null : Number(minPrice)
     const maximum = maxPrice.trim() === '' ? null : Number(maxPrice)
     if (term) productsQuery = productsQuery.or(`title.ilike.%${term}%,description.ilike.%${term}%`)
@@ -163,7 +169,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
       if (!interestError) setInterests((interestRows ?? []) as ProductInterest[])
     }
     setLoading(false)
-  }, [catalogLimit, searchTerm, filterCategory, minPrice, maxPrice])
+  }, [catalogLimit, debouncedSearchTerm, filterCategory, minPrice, maxPrice])
 
   useEffect(() => {
     void supabase.auth.getUser().then(async ({ data }) => {

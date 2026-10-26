@@ -49,6 +49,7 @@ function publicImageUrl(path: string): string {
 }
 
 type ProductsProps = { theme: 'light' | 'dark' | 'system'; onToggleTheme: () => void }
+type Reputation = { average: number; count: number }
 
 export default function Products({ theme, onToggleTheme }: ProductsProps) {
   const [products, setProducts] = useState<Product[]>([])
@@ -73,6 +74,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null)
   const [profileName, setProfileName] = useState('')
   const [profileSaving, setProfileSaving] = useState(false)
+  const [reputation, setReputation] = useState<Reputation>({ average: 0, count: 0 })
 
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
@@ -134,6 +136,11 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
       if (id) {
         const { data: profile } = await supabase.from('profiles').select('display_name').eq('id', id).maybeSingle()
         setProfileName(profile?.display_name ?? '')
+        const { data: reviews } = await supabase.from('reviews').select('rating').eq('reviewed_user_id', id)
+        if (reviews?.length) setReputation({
+          average: reviews.reduce((sum, review) => sum + review.rating, 0) / reviews.length,
+          count: reviews.length,
+        })
       }
     })
     void loadProducts()
@@ -563,6 +570,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
                     onChange={(e) => setProfileName(e.target.value)} /></div>
                 <div className="ut-profile-info"><span>Correo verificado</span><strong>{userEmail || 'Sesión verificada'}</strong></div>
                 <div className="ut-profile-info"><span>Universidad</span><strong>{universityBySeller[userId ?? ''] ?? 'Universidad verificada'}</strong></div>
+                <div className="ut-profile-info"><span>Reputación</span><strong>{reputation.count ? `★ ${reputation.average.toFixed(1)} · ${reputation.count} ${reputation.count === 1 ? 'reseña' : 'reseñas'}` : 'Aún sin reseñas'}</strong></div>
               </div>
               <button className="ut-btn ut-btn-primary" type="submit" disabled={profileSaving}>{profileSaving ? 'Guardando...' : 'Guardar cambios'}</button>
             </form>

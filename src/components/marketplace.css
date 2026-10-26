@@ -659,6 +659,11 @@ body:has(.ut-marketplace) #root :has(> .ut-marketplace) {
 .ut-product-thumbnails button.is-selected { border-color: var(--ut-accent, #e36b43); }
 .ut-product-thumbnails img { width: 100%; height: 100%; min-height: 0; border-radius: .4rem; object-fit: cover; }
 .ut-file-hint { display: block; margin-top: .45rem; color: var(--ut-muted); }
+.ut-interest-panel { margin: .85rem 0; padding: .8rem; border: 1px solid rgba(227,107,67,.25); border-radius: .75rem; background: rgba(227,107,67,.06); }
+.ut-interest-panel > strong { display: block; margin-bottom: .55rem; }
+.ut-interest-row { display: grid; gap: .55rem; font-size: .82rem; }
+.ut-interest-row > div { display: flex; gap: .45rem; flex-wrap: wrap; }
+.ut-interest-row .ut-btn { padding: .45rem .65rem; font-size: .75rem; }
 .ut-product-modal-content { display: flex; flex-direction: column; justify-content: center; padding: 42px; }
 .ut-product-modal-content h2 { margin: 8px 0 6px; color: #172846; font-size: 32px; line-height: 1.15; letter-spacing: -1px; }
 .ut-product-modal-price { color: #16233b; font-size: 28px; letter-spacing: -.8px; }

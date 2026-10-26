@@ -50,6 +50,7 @@ function publicImageUrl(path: string): string {
 
 type ProductsProps = { theme: 'light' | 'dark' | 'system'; onToggleTheme: () => void }
 type Reputation = { average: number; count: number }
+type ProductInterest = { id: string; product_id: string; buyer_id: string; status: 'pending' | 'confirmed' | 'rejected' }
 
 export default function Products({ theme, onToggleTheme }: ProductsProps) {
   const [products, setProducts] = useState<Product[]>([])
@@ -75,6 +76,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
   const [profileName, setProfileName] = useState('')
   const [profileSaving, setProfileSaving] = useState(false)
   const [reputation, setReputation] = useState<Reputation>({ average: 0, count: 0 })
+  const [interests, setInterests] = useState<ProductInterest[]>([])
 
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
@@ -124,6 +126,13 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
         imagePaths: [product.image_path, ...(byProduct[product.id] ?? []).map((image) => image.image_path)]
           .filter((path): path is string => Boolean(path)),
       })))
+    }
+    const { data: currentUser } = await supabase.auth.getUser()
+    if (currentUser.user) {
+      const { data: interestRows, error: interestError } = await supabase
+        .from('product_interests').select('id, product_id, buyer_id, status')
+        .eq('seller_id', currentUser.user.id).order('created_at', { ascending: false })
+      if (!interestError) setInterests((interestRows ?? []) as ProductInterest[])
     }
     setLoading(false)
   }, [])
@@ -444,6 +453,21 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
     setBusyId(null)
   }
 
+  async function updateInterest(interest: ProductInterest, status: 'confirmed' | 'rejected') {
+    if (!userId) return
+    setBusyId(interest.id)
+    setError('')
+    const { error: updateError } = await supabase.from('product_interests')
+      .update({ status, confirmed_at: status === 'confirmed' ? new Date().toISOString() : null })
+      .eq('id', interest.id).eq('seller_id', userId)
+    if (updateError) setError(updateError.message)
+    else {
+      setInterests((current) => current.map((item) => item.id === interest.id ? { ...item, status } : item))
+      setSuccess(status === 'confirmed' ? 'Venta confirmada. El comprador ya podrá dejar una reseña.' : 'Interés rechazado.')
+    }
+    setBusyId(null)
+  }
+
   async function changeImage(product: Product, file: File) {
     if (product.seller_id !== userId || !userId) return
     setBusyId(product.id)
@@ -732,6 +756,14 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
                                   <button className="ut-btn ut-btn-primary" type="submit" disabled={busy}>{busy ? 'Guardando...' : 'Guardar cambios'}</button>
                                 </form>
                               )}
+                              {interests.filter((interest) => interest.product_id === product.id && interest.status === 'pending').length > 0 && <div className="ut-interest-panel">
+                                <strong>Interesados pendientes</strong>
+                                {interests.filter((interest) => interest.product_id === product.id && interest.status === 'pending').map((interest) => <div className="ut-interest-row" key={interest.id}>
+                                  <span>Un estudiante quiere comprar este producto.</span>
+                                  <div><button type="button" className="ut-btn ut-btn-primary" disabled={busy} onClick={() => void updateInterest(interest, 'confirmed')}>Confirmar venta</button>
+                                    <button type="button" className="ut-btn ut-btn-light" disabled={busy} onClick={() => void updateInterest(interest, 'rejected')}>Rechazar</button></div>
+                                </div>)}
+                              </div>}
                               <label className="ut-photo-change" aria-label={product.image_path ? 'Cambiar fotografía' : 'Agregar fotografía'}>
                                 <span>▣ {product.image_path ? 'Cambiar fotografía' : 'Agregar fotografía'}</span>
                                 <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy}

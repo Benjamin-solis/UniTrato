@@ -44,6 +44,22 @@ function validateImage(file: File): void {
   }
 }
 
+async function compressImage(file: File): Promise<File> {
+  const bitmap = await createImageBitmap(file)
+  const maxDimension = 1600
+  const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+  const context = canvas.getContext('2d')
+  if (!context) { bitmap.close(); return file }
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  bitmap.close()
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, file.type, 0.82))
+  if (!blob || blob.size >= file.size) return file
+  return new File([blob], file.name, { type: file.type, lastModified: file.lastModified })
+}
+
 function publicImageUrl(path: string): string {
   return supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl
 }
@@ -240,12 +256,13 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
     previousPath: string | null = null,
   ): Promise<string | null> {
     validateImage(file)
+    const optimizedFile = await compressImage(file)
     const extension = imageExtensions[file.type]
     const path = `${sellerId}/${productId}/${crypto.randomUUID()}.${extension}`
 
     const { error: uploadError } = await supabase.storage
       .from('product-images')
-      .upload(path, file, { contentType: file.type, upsert: false })
+      .upload(path, optimizedFile, { contentType: optimizedFile.type, upsert: false })
     if (uploadError) throw new Error(uploadError.message)
 
     const { error: updateError } = await supabase
@@ -311,9 +328,10 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
         try {
           imageWarning = await uploadImage(product.id, product.seller_id, newImages[0])
           for (const [index, file] of newImages.slice(1).entries()) {
+            const optimizedFile = await compressImage(file)
             const path = `${product.seller_id}/${product.id}/${crypto.randomUUID()}.${imageExtensions[file.type]}`
             const { error: uploadError } = await supabase.storage.from('product-images')
-              .upload(path, file, { contentType: file.type, upsert: false })
+              .upload(path, optimizedFile, { contentType: optimizedFile.type, upsert: false })
             if (uploadError) throw new Error(uploadError.message)
             const { error: imageError } = await supabase.from('product_images').insert({
               product_id: product.id, seller_id: product.seller_id, image_path: path, sort_order: index + 1,

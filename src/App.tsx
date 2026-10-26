@@ -183,58 +183,38 @@ function App() {
 
       {/* Pantalla de ingreso de correo */}
       {step === 'email' && (
-        <form onSubmit={sendCode}>
-          <h2>Iniciar sesión</h2>
-          <p>Ingresa tu correo institucional.</p>
+        <form className="auth-card" onSubmit={sendCode}>
+          <span className="auth-card-kicker">ACCESO SEGURO</span>
+          <h2>Bienvenido a tu comunidad</h2>
+          <p className="auth-card-description">Compra y vende con estudiantes verificados de tu universidad.</p>
 
-          <input
-            type="email"
-            required
-            placeholder="nombre@miuandes.cl"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            style={{
-              padding: 12,
-              width: '100%',
-              boxSizing: 'border-box',
-            }}
-          />
+          <label className="auth-field-label" htmlFor="institutional-email">Correo institucional</label>
+          <input id="institutional-email" className="auth-input" type="email" required
+            placeholder="nombre@miuandes.cl" value={email} onChange={(e) => setEmail(e.target.value)} />
 
-          <button disabled={loading} type="submit">
+          <button className="auth-submit" disabled={loading} type="submit">
             {loading ? 'Enviando...' : 'Enviar código'}
           </button>
+          <p className="auth-card-note"><span aria-hidden="true">✓</span> Solo usamos tu correo para verificar que perteneces a una universidad admitida.</p>
         </form>
       )}
 
       {/* Pantalla de verificación OTP */}
       {step === 'code' && (
-        <form onSubmit={verifyCode}>
-          <h2>Verifica tu correo</h2>
-          <p>Enviamos un código a {email}</p>
+        <form className="auth-card" onSubmit={verifyCode}>
+          <span className="auth-card-kicker">CASI LISTO</span>
+          <h2>Confirma tu correo</h2>
+          <p className="auth-card-description">Enviamos un código de seis dígitos a <strong>{email}</strong>.</p>
 
-          <input
-            type="text"
-            inputMode="numeric"
-            maxLength={6}
-            required
-            placeholder="123456"
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            style={{
-              padding: 12,
-              width: '100%',
-              boxSizing: 'border-box',
-            }}
-          />
+          <label className="auth-field-label" htmlFor="verification-code">Código de verificación</label>
+          <input id="verification-code" className="auth-input auth-code-input" type="text" inputMode="numeric"
+            maxLength={6} required placeholder="123456" value={code} onChange={(e) => setCode(e.target.value)} />
 
-          <button disabled={loading} type="submit">
+          <button className="auth-submit" disabled={loading} type="submit">
             {loading ? 'Verificando...' : 'Verificar código'}
           </button>
 
-          <button
-            type="button"
-            onClick={() => setStep('email')}
-          >
+          <button className="auth-secondary-action" type="button" onClick={() => setStep('email')}>
             Cambiar correo
           </button>
         </form>
@@ -260,7 +240,7 @@ function App() {
       )}
 
       {/* Mensajes de éxito y error */}
-      {message && step !== 'signed-in' && <p role="status">{message}</p>}
+      {message && step !== 'signed-in' && <p className="auth-message" role="status">{message}</p>}
     </main>
   )
 }

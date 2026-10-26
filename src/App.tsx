@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { supabase } from './lib/supabase'
+import Products from './components/Products'
 
 type Step = 'email' | 'code' | 'signed-in'
 
@@ -169,15 +170,16 @@ function App() {
   }
 
   return (
-    <main
-      style={{
-        maxWidth: 420,
-        margin: '80px auto',
-        padding: 24,
-      }}
-    >
-      <h1>UniTrato 🎓</h1>
-      <p>Compraventa verificada entre estudiantes</p>
+    <main className={step === 'signed-in' ? 'app-shell app-shell-marketplace' : 'app-shell app-shell-auth'}>
+      {step !== 'signed-in' && (
+        <header className="auth-branding">
+          <div className="auth-brand-mark">U</div>
+          <div>
+            <h1>UniTrato</h1>
+            <p>Compraventa verificada entre estudiantes</p>
+          </div>
+        </header>
+      )}
 
       {/* Pantalla de ingreso de correo */}
       {step === 'email' && (
@@ -240,26 +242,25 @@ function App() {
 
       {/* Pantalla de usuario autenticado */}
       {step === 'signed-in' && (
-        <section>
-          <h2>¡Bienvenido a UniTrato!</h2>
-
-          <p>Sesión iniciada: {email}</p>
-
-          <p>Tu correo fue verificado correctamente.</p>
-
-          <p>
-            <strong>Universidad:</strong>{' '}
-            {university || 'Cargando universidad...'}
-          </p>
-
-          <button onClick={signOut}>
-            Cerrar sesión
-          </button>
+        <section className="app-authenticated">
+          <div className="ut-session-bar">
+            <div className="ut-session-identity">
+              <span className="ut-session-check" aria-hidden="true">✓</span>
+              <div>
+                <strong>{university || 'Universidad verificada'}</strong>
+                <span>{email}</span>
+              </div>
+            </div>
+            <button className="ut-session-signout" type="button" onClick={signOut}>
+              Cerrar sesión
+            </button>
+          </div>
+          <Products />
         </section>
       )}
 
       {/* Mensajes de éxito y error */}
-      {message && <p role="status">{message}</p>}
+      {message && step !== 'signed-in' && <p role="status">{message}</p>}
     </main>
   )
 }

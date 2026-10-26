@@ -13,7 +13,9 @@ type Product = {
   category: string
   status: 'available' | 'sold' | 'hidden'
   image_path: string | null
+  quantity: number
   created_at: string
+  imagePaths: string[]
 }
 
 const categories = [
@@ -25,6 +27,7 @@ const imageExtensions: Record<string, string> = {
   'image/webp': 'webp',
 }
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024
+const CATALOG_PAGE_SIZE = 24
 
 type CatalogTab = 'explore' | 'mine'
 type ActivePage = 'catalog' | 'publish' | 'settings' | 'profile'
@@ -43,11 +46,31 @@ function validateImage(file: File): void {
   }
 }
 
+async function compressImage(file: File): Promise<File> {
+  const bitmap = await createImageBitmap(file)
+  const maxDimension = 1600
+  const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+  const context = canvas.getContext('2d')
+  if (!context) { bitmap.close(); return file }
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  bitmap.close()
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, file.type, 0.82))
+  if (!blob || blob.size >= file.size) return file
+  return new File([blob], file.name, { type: file.type, lastModified: file.lastModified })
+}
+
 function publicImageUrl(path: string): string {
   return supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl
 }
 
-export default function Products() {
+type ProductsProps = { theme: 'light' | 'dark' | 'system'; onToggleTheme: () => void }
+type Reputation = { average: number; count: number }
+type ProductInterest = { id: string; product_id: string; buyer_id: string; requested_quantity: number; status: 'pending' | 'confirmed' | 'rejected' }
+
+export default function Products({ theme, onToggleTheme }: ProductsProps) {
   const [products, setProducts] = useState<Product[]>([])
   const [userId, setUserId] = useState<string | null>(null)
   const [userEmail, setUserEmail] = useState('')
@@ -56,6 +79,7 @@ export default function Products() {
   const [catalogTab, setCatalogTab] = useState<CatalogTab>('explore')
   const [activePage, setActivePage] = useState<ActivePage>('catalog')
   const [searchTerm, setSearchTerm] = useState('')
+  const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('')
   const [filterCategory, setFilterCategory] = useState('all')
   const [filterUniversity, setFilterUniversity] = useState('all')
   const [minPrice, setMinPrice] = useState('')
@@ -70,41 +94,114 @@ export default function Products() {
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null)
   const [profileName, setProfileName] = useState('')
   const [profileSaving, setProfileSaving] = useState(false)
+  const [reputation, setReputation] = useState<Reputation>({ average: 0, count: 0 })
+  const [reputationBySeller, setReputationBySeller] = useState<Record<string, Reputation>>({})
+  const [interests, setInterests] = useState<ProductInterest[]>([])
+  const [confirmedPurchaseIds, setConfirmedPurchaseIds] = useState<Set<string>>(new Set())
+  const [reviewedProductIds, setReviewedProductIds] = useState<Set<string>>(new Set())
+  const [reviewRating, setReviewRating] = useState(5)
+  const [reviewComment, setReviewComment] = useState('')
+  const [requestedQuantity, setRequestedQuantity] = useState('1')
+  const [catalogLimit, setCatalogLimit] = useState(CATALOG_PAGE_SIZE)
+  const [hasMoreProducts, setHasMoreProducts] = useState(false)
 
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [price, setPrice] = useState('')
+  const [quantity, setQuantity] = useState('1')
   const [category, setCategory] = useState('Libros')
-  const [newImage, setNewImage] = useState<File | null>(null)
+  const [newImages, setNewImages] = useState<File[]>([])
   const [previewUrl, setPreviewUrl] = useState('')
+  const [selectedImageIndex, setSelectedImageIndex] = useState(0)
 
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editTitle, setEditTitle] = useState('')
   const [editDescription, setEditDescription] = useState('')
   const [editPrice, setEditPrice] = useState('')
+  const [editQuantity, setEditQuantity] = useState('1')
   const [editCategory, setEditCategory] = useState('Libros')
 
   useEffect(() => {
-    if (!newImage) {
+    const timer = window.setTimeout(() => setDebouncedSearchTerm(searchTerm), 350)
+    return () => window.clearTimeout(timer)
+  }, [searchTerm])
+
+  useEffect(() => {
+    if (!newImages.length) {
       setPreviewUrl('')
       return
     }
-    const url = URL.createObjectURL(newImage)
+    const url = URL.createObjectURL(newImages[0])
     setPreviewUrl(url)
     return () => URL.revokeObjectURL(url)
-  }, [newImage])
+  }, [newImages])
 
   const loadProducts = useCallback(async () => {
     setLoading(true)
-    const { data, error: fetchError } = await supabase
+    let productsQuery = supabase
       .from('products')
-      .select('id, seller_id, title, description, price_clp, category, status, image_path, created_at')
-      .order('created_at', { ascending: false })
+      .select('id, seller_id, title, description, price_clp, category, status, image_path, quantity, created_at')
+    const term = debouncedSearchTerm.trim().replace(/[(),]/g, ' ')
+    const minimum = minPrice.trim() === '' ? null : Number(minPrice)
+    const maximum = maxPrice.trim() === '' ? null : Number(maxPrice)
+    if (term) productsQuery = productsQuery.or(`title.ilike.%${term}%,description.ilike.%${term}%`)
+    if (filterCategory !== 'all') productsQuery = productsQuery.eq('category', filterCategory)
+    if (minimum !== null && Number.isFinite(minimum)) productsQuery = productsQuery.gte('price_clp', minimum)
+    if (maximum !== null && Number.isFinite(maximum)) productsQuery = productsQuery.lte('price_clp', maximum)
+    if (filterUniversity !== 'all') {
+      const university = universities.find((item) => item.name === filterUniversity)
+      if (university) {
+        const { data: universityProfiles } = await supabase.from('profiles').select('id').eq('university_id', university.id)
+        const sellerIds = (universityProfiles ?? []).map((profile) => profile.id)
+        productsQuery = sellerIds.length ? productsQuery.in('seller_id', sellerIds) : productsQuery.eq('seller_id', '00000000-0000-0000-0000-000000000000')
+      }
+    }
+    const sortColumn = sortOrder === 'recent' ? 'created_at' : 'price_clp'
+    const { data, error: fetchError } = await productsQuery
+      .order(sortColumn, { ascending: sortOrder === 'price-asc' }).range(0, catalogLimit - 1)
 
     if (fetchError) setError(fetchError.message)
-    else setProducts((data ?? []) as Product[])
+    else {
+      const rows = data ?? []
+      setHasMoreProducts(rows.length === catalogLimit)
+      const { data: reviewRows } = await supabase.from('reviews').select('reviewed_user_id, rating')
+      const reviewMap = (reviewRows ?? []).reduce<Record<string, Reputation>>((map, review) => {
+        const current = map[review.reviewed_user_id] ?? { average: 0, count: 0 }
+        map[review.reviewed_user_id] = { average: current.average + review.rating, count: current.count + 1 }
+        return map
+      }, {})
+      Object.values(reviewMap).forEach((value) => { value.average /= value.count })
+      setReputationBySeller(reviewMap)
+      const { data: imageRows, error: imagesError } = await supabase
+        .from('product_images')
+        .select('id, product_id, image_path, sort_order')
+        .order('sort_order', { ascending: true })
+      if (imagesError && imagesError.code !== '42P01') setError(imagesError.message)
+      const byProduct = (imageRows ?? []).reduce<Record<string, { image_path: string }[]>>((map, image) => {
+          ;(map[image.product_id] ??= []).push(image)
+          return map
+        }, {})
+      setProducts(rows.map((product) => ({
+        ...(product as Product),
+        imagePaths: [product.image_path, ...(byProduct[product.id] ?? []).map((image) => image.image_path)]
+          .filter((path): path is string => Boolean(path)),
+      })))
+    }
+    const { data: currentUser } = await supabase.auth.getUser()
+    if (currentUser.user) {
+      const { data: interestRows, error: interestError } = await supabase
+        .from('product_interests').select('id, product_id, buyer_id, status')
+        .eq('seller_id', currentUser.user.id).order('created_at', { ascending: false })
+      if (!interestError) setInterests((interestRows ?? []) as ProductInterest[])
+      const [{ data: buyerInterests }, { data: ownReviews }] = await Promise.all([
+        supabase.from('product_interests').select('product_id, status').eq('buyer_id', currentUser.user.id).eq('status', 'confirmed'),
+        supabase.from('reviews').select('product_id').eq('reviewer_id', currentUser.user.id),
+      ])
+      setConfirmedPurchaseIds(new Set((buyerInterests ?? []).map((item) => item.product_id)))
+      setReviewedProductIds(new Set((ownReviews ?? []).map((item) => item.product_id)))
+    }
     setLoading(false)
-  }, [])
+  }, [catalogLimit, debouncedSearchTerm, filterCategory, filterUniversity, minPrice, maxPrice, sortOrder, universities])
 
   useEffect(() => {
     void supabase.auth.getUser().then(async ({ data }) => {
@@ -114,6 +211,11 @@ export default function Products() {
       if (id) {
         const { data: profile } = await supabase.from('profiles').select('display_name').eq('id', id).maybeSingle()
         setProfileName(profile?.display_name ?? '')
+        const { data: reviews } = await supabase.from('reviews').select('rating').eq('reviewed_user_id', id)
+        if (reviews?.length) setReputation({
+          average: reviews.reduce((sum, review) => sum + review.rating, 0) / reviews.length,
+          count: reviews.length,
+        })
       }
     })
     void loadProducts()
@@ -144,6 +246,10 @@ export default function Products() {
     }
     void loadUniversityLookup()
   }, [loadProducts])
+
+  function loadMoreProducts() {
+    setCatalogLimit((current) => current + CATALOG_PAGE_SIZE)
+  }
 
   async function saveProfile(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -204,12 +310,13 @@ export default function Products() {
     previousPath: string | null = null,
   ): Promise<string | null> {
     validateImage(file)
+    const optimizedFile = await compressImage(file)
     const extension = imageExtensions[file.type]
     const path = `${sellerId}/${productId}/${crypto.randomUUID()}.${extension}`
 
     const { error: uploadError } = await supabase.storage
       .from('product-images')
-      .upload(path, file, { contentType: file.type, upsert: false })
+      .upload(path, optimizedFile, { contentType: optimizedFile.type, upsert: false })
     if (uploadError) throw new Error(uploadError.message)
 
     const { error: updateError } = await supabase
@@ -241,8 +348,13 @@ export default function Products() {
     setError('')
     setSuccess('')
     const priceNumber = Number(price)
+    const quantityNumber = Number(quantity)
     if (!Number.isSafeInteger(priceNumber) || priceNumber <= 0) {
       setError('Ingresa un precio válido en pesos chilenos.')
+      return
+    }
+    if (!Number.isSafeInteger(quantityNumber) || quantityNumber <= 0) {
+      setError('Ingresa una cantidad válida.')
       return
     }
     if (title.trim().length < 3 || title.trim().length > 100) {
@@ -252,7 +364,7 @@ export default function Products() {
 
     setSaving(true)
     try {
-      if (newImage) validateImage(newImage)
+      newImages.forEach(validateImage)
       const { data: authData, error: authError } = await supabase.auth.getUser()
       if (authError || !authData.user) throw new Error('Inicia sesión para publicar.')
 
@@ -262,6 +374,7 @@ export default function Products() {
           title: title.trim(),
           description: description.trim(),
           price_clp: priceNumber,
+          quantity: quantityNumber,
           category,
         })
         .select('id, seller_id')
@@ -271,9 +384,20 @@ export default function Products() {
       }
 
       let imageWarning: string | null = null
-      if (newImage) {
+      if (newImages.length) {
         try {
-          imageWarning = await uploadImage(product.id, product.seller_id, newImage)
+          imageWarning = await uploadImage(product.id, product.seller_id, newImages[0])
+          for (const [index, file] of newImages.slice(1).entries()) {
+            const optimizedFile = await compressImage(file)
+            const path = `${product.seller_id}/${product.id}/${crypto.randomUUID()}.${imageExtensions[file.type]}`
+            const { error: uploadError } = await supabase.storage.from('product-images')
+              .upload(path, optimizedFile, { contentType: optimizedFile.type, upsert: false })
+            if (uploadError) throw new Error(uploadError.message)
+            const { error: imageError } = await supabase.from('product_images').insert({
+              product_id: product.id, seller_id: product.seller_id, image_path: path, sort_order: index + 1,
+            })
+            if (imageError) throw new Error(imageError.message)
+          }
         } catch (photoError) {
           imageWarning = errorText(photoError)
         }
@@ -282,8 +406,9 @@ export default function Products() {
       setTitle('')
       setDescription('')
       setPrice('')
+      setQuantity('1')
       setCategory('Libros')
-      setNewImage(null)
+      setNewImages([])
       setCatalogTab('mine')
       setActivePage('catalog')
       await loadProducts()
@@ -297,7 +422,7 @@ export default function Products() {
   }
 
   // Abrir WhatsApp únicamente si el vendedor autorizó compartir su contacto.
-  async function contactSeller(product: Product) {
+  async function contactSeller(product: Product, requested = 1) {
     if (product.seller_id === userId || product.status !== 'available') return
 
     setError('')
@@ -318,6 +443,14 @@ export default function Products() {
         throw new Error('Este vendedor aún no habilita el contacto por WhatsApp.')
       }
 
+      const { error: interestError } = await supabase.from('product_interests').upsert({
+        product_id: product.id,
+        buyer_id: userId,
+        seller_id: product.seller_id,
+        requested_quantity: requested,
+      }, { onConflict: 'product_id,buyer_id', ignoreDuplicates: true })
+      if (interestError && interestError.code !== '42P01') throw new Error(interestError.message)
+
       const message = `¡Hola! Vi tu publicación de ${product.title} en UniTrato por $${product.price_clp.toLocaleString('es-CL')}. ¿Sigue disponible?`
       const url = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`
       if (tab) tab.location.replace(url)
@@ -337,6 +470,7 @@ export default function Products() {
     setEditTitle(product.title)
     setEditDescription(product.description)
     setEditPrice(String(product.price_clp))
+    setEditQuantity(String(product.quantity))
     setEditCategory(product.category)
   }
 
@@ -345,12 +479,17 @@ export default function Products() {
     if (product.seller_id !== userId) return
 
     const amount = Number(editPrice)
+    const availableQuantity = Number(editQuantity)
     if (!Number.isSafeInteger(amount) || amount <= 0) {
       setError('El precio debe ser un entero positivo.')
       return
     }
     if (editTitle.trim().length < 3 || editTitle.trim().length > 100) {
       setError('El título debe tener entre 3 y 100 caracteres.')
+      return
+    }
+    if (!Number.isSafeInteger(availableQuantity) || availableQuantity <= 0) {
+      setError('La cantidad debe ser un entero positivo.')
       return
     }
     setBusyId(product.id)
@@ -362,6 +501,7 @@ export default function Products() {
         title: editTitle.trim(),
         description: editDescription.trim(),
         price_clp: amount,
+        quantity: availableQuantity,
         category: editCategory,
       })
       .eq('id', product.id)
@@ -396,6 +536,42 @@ export default function Products() {
     else {
       await loadProducts()
       setSuccess(nextStatus === 'sold' ? 'Producto marcado como vendido.' : 'Producto disponible nuevamente.')
+    }
+    setBusyId(null)
+  }
+
+  async function updateInterest(interest: ProductInterest, status: 'confirmed' | 'rejected') {
+    if (!userId) return
+    setBusyId(interest.id)
+    setError('')
+    const result = status === 'confirmed'
+      ? await supabase.rpc('confirm_product_interest', { p_interest_id: interest.id })
+      : await supabase.rpc('reject_product_interest', { p_interest_id: interest.id })
+    const updateError = result.error
+    if (updateError) setError(updateError.message)
+    else {
+      setInterests((current) => current.map((item) => item.id === interest.id ? { ...item, status } : item))
+      await loadProducts()
+      setSuccess(status === 'confirmed' ? 'Venta confirmada. El comprador ya podrá dejar una reseña.' : 'Interés rechazado.')
+    }
+    setBusyId(null)
+  }
+
+  async function submitReview(e: FormEvent<HTMLFormElement>, product: Product) {
+    e.preventDefault()
+    if (!userId || !confirmedPurchaseIds.has(product.id) || reviewedProductIds.has(product.id)) return
+    setBusyId(product.id)
+    setError('')
+    const { error: reviewError } = await supabase.from('reviews').insert({
+      product_id: product.id, reviewer_id: userId, reviewed_user_id: product.seller_id,
+      rating: reviewRating, comment: reviewComment.trim(),
+    })
+    if (reviewError) setError(reviewError.message)
+    else {
+      setReviewedProductIds((current) => new Set(current).add(product.id))
+      setReviewComment('')
+      setReviewRating(5)
+      setSuccess('Reseña publicada. ¡Gracias por ayudar a la comunidad!')
     }
     setBusyId(null)
   }
@@ -452,8 +628,12 @@ export default function Products() {
     setBusyId(null)
   }
 
+  const effectiveTheme = theme === 'system'
+    ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+    : theme
+
   return (
-    <section className="ut-marketplace">
+    <section className="ut-marketplace" data-theme={effectiveTheme}>
       <div className="ut-container">
         <header className="ut-nav" aria-label="Navegación del marketplace">
           <div className="ut-brand">
@@ -472,6 +652,9 @@ export default function Products() {
           </nav>
           <button className="ut-btn ut-btn-primary ut-new-listing" type="button"
             onClick={() => setActivePage('publish')}>+ Publicar</button>
+          <button className="ut-theme-button" type="button" onClick={onToggleTheme} aria-label="Cambiar tema">
+            {theme === 'dark' ? '☀' : '☾'}
+          </button>
         </header>
 
         <section className="ut-hero">
@@ -526,6 +709,7 @@ export default function Products() {
                     onChange={(e) => setProfileName(e.target.value)} /></div>
                 <div className="ut-profile-info"><span>Correo verificado</span><strong>{userEmail || 'Sesión verificada'}</strong></div>
                 <div className="ut-profile-info"><span>Universidad</span><strong>{universityBySeller[userId ?? ''] ?? 'Universidad verificada'}</strong></div>
+                <div className="ut-profile-info"><span>Reputación</span><strong>{reputation.count ? `★ ${reputation.average.toFixed(1)} · ${reputation.count} ${reputation.count === 1 ? 'reseña' : 'reseñas'}` : 'Aún sin reseñas'}</strong></div>
               </div>
               <button className="ut-btn ut-btn-primary" type="submit" disabled={profileSaving}>{profileSaving ? 'Guardando...' : 'Guardar cambios'}</button>
             </form>
@@ -549,13 +733,16 @@ export default function Products() {
                 <div className="ut-field"><label htmlFor="ut-price">Precio (CLP)</label>
                   <input id="ut-price" required type="number" min={1} step={1} placeholder="150000"
                     value={price} onChange={(e) => setPrice(e.target.value)} /></div>
+                <div className="ut-field"><label htmlFor="ut-quantity">Cantidad disponible</label>
+                  <input id="ut-quantity" required type="number" min={1} step={1} value={quantity} onChange={(e) => setQuantity(e.target.value)} /></div>
                 <div className="ut-field"><label htmlFor="ut-category">Categoría</label>
                   <select id="ut-category" value={category} onChange={(e) => setCategory(e.target.value)}>
                     {categories.map((item) => <option key={item} value={item}>{item}</option>)}
                   </select></div>
-                <div className="ut-field ut-field-full"><label htmlFor="ut-image">Fotografía (opcional, máximo 5 MB)</label>
-                  <input id="ut-image" type="file" accept="image/jpeg,image/png,image/webp"
-                    onChange={(e) => setNewImage(e.target.files?.[0] ?? null)} />
+                  <div className="ut-field ut-field-full"><label htmlFor="ut-image">Fotografías (opcional, hasta 5 MB cada una)</label>
+                  <input id="ut-image" type="file" multiple accept="image/jpeg,image/png,image/webp"
+                    onChange={(e) => setNewImages(Array.from(e.target.files ?? []))} />
+                  {newImages.length > 0 && <small className="ut-file-hint">{newImages.length} {newImages.length === 1 ? 'fotografía seleccionada' : 'fotografías seleccionadas'}</small>}
                   {previewUrl && <img className="ut-image-preview" src={previewUrl} alt="Vista previa del producto" />}</div>
               </div>
               <div className="ut-form-footer"><span>Tu publicación se asociará a tu cuenta universitaria.</span>
@@ -635,11 +822,11 @@ export default function Products() {
                     return (
                       <article key={product.id} className="ut-product-card">
                         <div className="ut-product-media ut-product-clickable" role="button" tabIndex={0}
-                          onClick={() => setSelectedProduct(product)}
-                          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setSelectedProduct(product) }}
+                          onClick={() => { setSelectedImageIndex(0); setSelectedProduct(product) }}
+                          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { setSelectedImageIndex(0); setSelectedProduct(product) } }}
                           aria-label={`Ver detalles de ${product.title}`}>
-                          {product.image_path
-                            ? <img src={publicImageUrl(product.image_path)} alt={product.title} loading="lazy" />
+                          {product.imagePaths[0]
+                            ? <img src={publicImageUrl(product.imagePaths[0])} alt={product.title} loading="lazy" />
                             : <div className="ut-product-placeholder" aria-label="Producto sin fotografía"><span aria-hidden="true">▧</span><small>Sin fotografía</small></div>}
                           <span className={`ut-product-status ${product.status === 'sold' ? 'ut-status-sold' : product.status === 'hidden' ? 'ut-status-hidden' : ''}`}>
                             {product.status === 'sold' ? 'Vendido' : product.status === 'hidden' ? 'Oculto' : 'Disponible'}
@@ -647,8 +834,10 @@ export default function Products() {
                         </div>
                         <div className="ut-product-body">
                           <span className="ut-product-category">{product.category}</span>
-                          <h3><button type="button" className="ut-product-title-button" onClick={() => setSelectedProduct(product)}>{product.title}</button></h3>
+                          <h3><button type="button" className="ut-product-title-button" onClick={() => { setSelectedImageIndex(0); setSelectedProduct(product) }}>{product.title}</button></h3>
                           <strong className="ut-product-price">${product.price_clp.toLocaleString('es-CL')}</strong>
+                          <span className="ut-product-quantity">{product.quantity > 1 ? `${product.quantity} unidades disponibles` : '1 unidad disponible'}</span>
+                          {reputationBySeller[product.seller_id] && <span className="ut-product-reputation">★ {reputationBySeller[product.seller_id].average.toFixed(1)} ({reputationBySeller[product.seller_id].count})</span>}
                           <p className="ut-product-description">{product.description || 'Sin descripción adicional.'}</p>
                           <div className="ut-university"><span aria-hidden="true">◈</span> {universityBySeller[product.seller_id] ?? 'Universidad no disponible'}</div>
                           {!mine && product.status === 'available' && (
@@ -674,11 +863,21 @@ export default function Products() {
                                     onChange={(e) => setEditDescription(e.target.value)} /></label>
                                   <label>Precio (CLP)<input required type="number" min={1} step={1} value={editPrice}
                                     onChange={(e) => setEditPrice(e.target.value)} /></label>
+                                  <label>Cantidad disponible<input required type="number" min={1} step={1} value={editQuantity}
+                                    onChange={(e) => setEditQuantity(e.target.value)} /></label>
                                   <label>Categoría<select value={editCategory} onChange={(e) => setEditCategory(e.target.value)}>
                                     {categories.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
                                   <button className="ut-btn ut-btn-primary" type="submit" disabled={busy}>{busy ? 'Guardando...' : 'Guardar cambios'}</button>
                                 </form>
                               )}
+                              {interests.filter((interest) => interest.product_id === product.id && interest.status === 'pending').length > 0 && <div className="ut-interest-panel">
+                                <strong>Interesados pendientes</strong>
+                                {interests.filter((interest) => interest.product_id === product.id && interest.status === 'pending').map((interest) => <div className="ut-interest-row" key={interest.id}>
+                                  <span>Un estudiante quiere comprar este producto.</span>
+                                  <div><button type="button" className="ut-btn ut-btn-primary" disabled={busy} onClick={() => void updateInterest(interest, 'confirmed')}>Confirmar venta</button>
+                                    <button type="button" className="ut-btn ut-btn-light" disabled={busy} onClick={() => void updateInterest(interest, 'rejected')}>Rechazar</button></div>
+                                </div>)}
+                              </div>}
                               <label className="ut-photo-change" aria-label={product.image_path ? 'Cambiar fotografía' : 'Agregar fotografía'}>
                                 <span>▣ {product.image_path ? 'Cambiar fotografía' : 'Agregar fotografía'}</span>
                                 <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy}
@@ -697,6 +896,7 @@ export default function Products() {
                     )
                   })}
                 </div>}
+                {!loading && hasMoreProducts && <div className="ut-load-more"><button type="button" className="ut-btn ut-btn-light" onClick={loadMoreProducts}>Cargar más productos</button></div>}
               </section>
             </div>
           </main>
@@ -708,9 +908,13 @@ export default function Products() {
               <button type="button" className="ut-product-modal-close" aria-label="Cerrar detalles"
                 onClick={() => setSelectedProduct(null)}>×</button>
               <div className="ut-product-modal-image">
-                {selectedProduct.image_path
-                  ? <img src={publicImageUrl(selectedProduct.image_path)} alt={selectedProduct.title} />
+                {selectedProduct.imagePaths[selectedImageIndex]
+                  ? <img src={publicImageUrl(selectedProduct.imagePaths[selectedImageIndex])} alt={selectedProduct.title} />
                   : <div className="ut-product-placeholder"><span aria-hidden="true">▧</span><small>Sin fotografía</small></div>}
+                {selectedProduct.imagePaths.length > 1 && <div className="ut-product-thumbnails" aria-label="Galería de fotografías">
+                  {selectedProduct.imagePaths.map((path, index) => <button type="button" key={path} className={index === selectedImageIndex ? 'is-selected' : ''}
+                    onClick={() => setSelectedImageIndex(index)}><img src={publicImageUrl(path)} alt={`Fotografía ${index + 1}`} /></button>)}
+                </div>}
               </div>
               <div className="ut-product-modal-content">
                 <span className="ut-product-category">{selectedProduct.category}</span>
@@ -720,11 +924,21 @@ export default function Products() {
                 <div className="ut-product-modal-university"><span aria-hidden="true">◈</span>
                   {universityBySeller[selectedProduct.seller_id] ?? 'Universidad no disponible'}</div>
                 {selectedProduct.seller_id !== userId && selectedProduct.status === 'available' && (
-                  <button type="button" className="ut-btn ut-whatsapp" disabled={contactingId === selectedProduct.id}
-                    onClick={() => void contactSeller(selectedProduct)}>
+                  <div className="ut-contact-quantity"><label htmlFor="ut-requested-quantity">Cantidad a solicitar</label><input id="ut-requested-quantity" type="number" min={1} max={selectedProduct.quantity} value={requestedQuantity} onChange={(e) => setRequestedQuantity(e.target.value)} />
+                  <button type="button" className="ut-btn ut-whatsapp" disabled={contactingId === selectedProduct.id || Number(requestedQuantity) > selectedProduct.quantity || Number(requestedQuantity) < 1}
+                    onClick={() => void contactSeller(selectedProduct, Number(requestedQuantity))}>
                     {contactingId === selectedProduct.id ? 'Preparando WhatsApp...' : '◉ Contactar por WhatsApp ↗'}
-                  </button>
+                  </button></div>
                 )}
+                {selectedProduct.seller_id !== userId && confirmedPurchaseIds.has(selectedProduct.id) && !reviewedProductIds.has(selectedProduct.id) && <form className="ut-review-form" onSubmit={(e) => void submitReview(e, selectedProduct)}>
+                  <strong>¿Cómo fue tu compra?</strong>
+                  <div className="ut-review-stars" aria-label="Calificación">
+                    {[1, 2, 3, 4, 5].map((value) => <button type="button" key={value} className={value <= reviewRating ? 'is-active' : ''} aria-label={`${value} estrellas`} onClick={() => setReviewRating(value)}>★</button>)}
+                  </div>
+                  <textarea maxLength={500} rows={3} placeholder="Cuéntale a otros estudiantes cómo fue..." value={reviewComment} onChange={(e) => setReviewComment(e.target.value)} />
+                  <button className="ut-btn ut-btn-primary" type="submit" disabled={busyId === selectedProduct.id}>Publicar reseña</button>
+                </form>}
+                {reviewedProductIds.has(selectedProduct.id) && <p className="ut-review-done">✓ Ya dejaste una reseña para esta compra.</p>}
               </div>
             </section>
           </div>

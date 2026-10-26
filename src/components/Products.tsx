@@ -13,6 +13,7 @@ type Product = {
   category: string
   status: 'available' | 'sold' | 'hidden'
   image_path: string | null
+  quantity: number
   created_at: string
   imagePaths: string[]
 }
@@ -67,7 +68,7 @@ function publicImageUrl(path: string): string {
 
 type ProductsProps = { theme: 'light' | 'dark' | 'system'; onToggleTheme: () => void }
 type Reputation = { average: number; count: number }
-type ProductInterest = { id: string; product_id: string; buyer_id: string; status: 'pending' | 'confirmed' | 'rejected' }
+type ProductInterest = { id: string; product_id: string; buyer_id: string; requested_quantity: number; status: 'pending' | 'confirmed' | 'rejected' }
 
 export default function Products({ theme, onToggleTheme }: ProductsProps) {
   const [products, setProducts] = useState<Product[]>([])
@@ -99,12 +100,14 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
   const [reviewedProductIds, setReviewedProductIds] = useState<Set<string>>(new Set())
   const [reviewRating, setReviewRating] = useState(5)
   const [reviewComment, setReviewComment] = useState('')
+  const [requestedQuantity, setRequestedQuantity] = useState('1')
   const [catalogLimit, setCatalogLimit] = useState(CATALOG_PAGE_SIZE)
   const [hasMoreProducts, setHasMoreProducts] = useState(false)
 
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [price, setPrice] = useState('')
+  const [quantity, setQuantity] = useState('1')
   const [category, setCategory] = useState('Libros')
   const [newImages, setNewImages] = useState<File[]>([])
   const [previewUrl, setPreviewUrl] = useState('')
@@ -114,6 +117,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
   const [editTitle, setEditTitle] = useState('')
   const [editDescription, setEditDescription] = useState('')
   const [editPrice, setEditPrice] = useState('')
+  const [editQuantity, setEditQuantity] = useState('1')
   const [editCategory, setEditCategory] = useState('Libros')
 
   useEffect(() => {
@@ -135,7 +139,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
     setLoading(true)
     let productsQuery = supabase
       .from('products')
-      .select('id, seller_id, title, description, price_clp, category, status, image_path, created_at')
+      .select('id, seller_id, title, description, price_clp, category, status, image_path, quantity, created_at')
     const term = debouncedSearchTerm.trim().replace(/[(),]/g, ' ')
     const minimum = minPrice.trim() === '' ? null : Number(minPrice)
     const maximum = maxPrice.trim() === '' ? null : Number(maxPrice)
@@ -326,8 +330,13 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
     setError('')
     setSuccess('')
     const priceNumber = Number(price)
+    const quantityNumber = Number(quantity)
     if (!Number.isSafeInteger(priceNumber) || priceNumber <= 0) {
       setError('Ingresa un precio válido en pesos chilenos.')
+      return
+    }
+    if (!Number.isSafeInteger(quantityNumber) || quantityNumber <= 0) {
+      setError('Ingresa una cantidad válida.')
       return
     }
     if (title.trim().length < 3 || title.trim().length > 100) {
@@ -347,6 +356,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
           title: title.trim(),
           description: description.trim(),
           price_clp: priceNumber,
+          quantity: quantityNumber,
           category,
         })
         .select('id, seller_id')
@@ -378,6 +388,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
       setTitle('')
       setDescription('')
       setPrice('')
+      setQuantity('1')
       setCategory('Libros')
       setNewImages([])
       setCatalogTab('mine')
@@ -393,7 +404,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
   }
 
   // Abrir WhatsApp únicamente si el vendedor autorizó compartir su contacto.
-  async function contactSeller(product: Product) {
+  async function contactSeller(product: Product, requested = 1) {
     if (product.seller_id === userId || product.status !== 'available') return
 
     setError('')
@@ -418,6 +429,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
         product_id: product.id,
         buyer_id: userId,
         seller_id: product.seller_id,
+        requested_quantity: requested,
       }, { onConflict: 'product_id,buyer_id', ignoreDuplicates: true })
       if (interestError && interestError.code !== '42P01') throw new Error(interestError.message)
 
@@ -440,6 +452,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
     setEditTitle(product.title)
     setEditDescription(product.description)
     setEditPrice(String(product.price_clp))
+    setEditQuantity(String(product.quantity))
     setEditCategory(product.category)
   }
 
@@ -448,12 +461,17 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
     if (product.seller_id !== userId) return
 
     const amount = Number(editPrice)
+    const availableQuantity = Number(editQuantity)
     if (!Number.isSafeInteger(amount) || amount <= 0) {
       setError('El precio debe ser un entero positivo.')
       return
     }
     if (editTitle.trim().length < 3 || editTitle.trim().length > 100) {
       setError('El título debe tener entre 3 y 100 caracteres.')
+      return
+    }
+    if (!Number.isSafeInteger(availableQuantity) || availableQuantity <= 0) {
+      setError('La cantidad debe ser un entero positivo.')
       return
     }
     setBusyId(product.id)
@@ -465,6 +483,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
         title: editTitle.trim(),
         description: editDescription.trim(),
         price_clp: amount,
+        quantity: availableQuantity,
         category: editCategory,
       })
       .eq('id', product.id)
@@ -694,6 +713,8 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
                 <div className="ut-field"><label htmlFor="ut-price">Precio (CLP)</label>
                   <input id="ut-price" required type="number" min={1} step={1} placeholder="150000"
                     value={price} onChange={(e) => setPrice(e.target.value)} /></div>
+                <div className="ut-field"><label htmlFor="ut-quantity">Cantidad disponible</label>
+                  <input id="ut-quantity" required type="number" min={1} step={1} value={quantity} onChange={(e) => setQuantity(e.target.value)} /></div>
                 <div className="ut-field"><label htmlFor="ut-category">Categoría</label>
                   <select id="ut-category" value={category} onChange={(e) => setCategory(e.target.value)}>
                     {categories.map((item) => <option key={item} value={item}>{item}</option>)}
@@ -795,6 +816,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
                           <span className="ut-product-category">{product.category}</span>
                           <h3><button type="button" className="ut-product-title-button" onClick={() => { setSelectedImageIndex(0); setSelectedProduct(product) }}>{product.title}</button></h3>
                           <strong className="ut-product-price">${product.price_clp.toLocaleString('es-CL')}</strong>
+                          <span className="ut-product-quantity">{product.quantity > 1 ? `${product.quantity} unidades disponibles` : '1 unidad disponible'}</span>
                           <p className="ut-product-description">{product.description || 'Sin descripción adicional.'}</p>
                           <div className="ut-university"><span aria-hidden="true">◈</span> {universityBySeller[product.seller_id] ?? 'Universidad no disponible'}</div>
                           {!mine && product.status === 'available' && (
@@ -820,6 +842,8 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
                                     onChange={(e) => setEditDescription(e.target.value)} /></label>
                                   <label>Precio (CLP)<input required type="number" min={1} step={1} value={editPrice}
                                     onChange={(e) => setEditPrice(e.target.value)} /></label>
+                                  <label>Cantidad disponible<input required type="number" min={1} step={1} value={editQuantity}
+                                    onChange={(e) => setEditQuantity(e.target.value)} /></label>
                                   <label>Categoría<select value={editCategory} onChange={(e) => setEditCategory(e.target.value)}>
                                     {categories.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
                                   <button className="ut-btn ut-btn-primary" type="submit" disabled={busy}>{busy ? 'Guardando...' : 'Guardar cambios'}</button>
@@ -879,10 +903,11 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
                 <div className="ut-product-modal-university"><span aria-hidden="true">◈</span>
                   {universityBySeller[selectedProduct.seller_id] ?? 'Universidad no disponible'}</div>
                 {selectedProduct.seller_id !== userId && selectedProduct.status === 'available' && (
-                  <button type="button" className="ut-btn ut-whatsapp" disabled={contactingId === selectedProduct.id}
-                    onClick={() => void contactSeller(selectedProduct)}>
+                  <div className="ut-contact-quantity"><label htmlFor="ut-requested-quantity">Cantidad a solicitar</label><input id="ut-requested-quantity" type="number" min={1} max={selectedProduct.quantity} value={requestedQuantity} onChange={(e) => setRequestedQuantity(e.target.value)} />
+                  <button type="button" className="ut-btn ut-whatsapp" disabled={contactingId === selectedProduct.id || Number(requestedQuantity) > selectedProduct.quantity || Number(requestedQuantity) < 1}
+                    onClick={() => void contactSeller(selectedProduct, Number(requestedQuantity))}>
                     {contactingId === selectedProduct.id ? 'Preparando WhatsApp...' : '◉ Contactar por WhatsApp ↗'}
-                  </button>
+                  </button></div>
                 )}
                 {selectedProduct.seller_id !== userId && confirmedPurchaseIds.has(selectedProduct.id) && !reviewedProductIds.has(selectedProduct.id) && <form className="ut-review-form" onSubmit={(e) => void submitReview(e, selectedProduct)}>
                   <strong>¿Cómo fue tu compra?</strong>

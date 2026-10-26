@@ -671,6 +671,9 @@ body:has(.ut-marketplace) #root :has(> .ut-marketplace) {
 .ut-review-stars button { border: 0; padding: 0; background: transparent; color: #c5cede; cursor: pointer; font-size: 1.5rem; }
 .ut-review-stars button.is-active { color: #f3ad38; }
 .ut-review-done { margin-top: 1.25rem; color: #27865b; font-weight: 700; }
+.ut-product-quantity { display: block; margin-top: .25rem; color: var(--ut-muted); font-size: .78rem; font-weight: 600; }
+.ut-contact-quantity { display: grid; gap: .45rem; margin-top: 1rem; }
+.ut-contact-quantity input { width: 5rem; padding: .55rem; border: 1px solid var(--ut-border); border-radius: .55rem; background: var(--ut-surface); color: inherit; }
 .ut-product-modal-content { display: flex; flex-direction: column; justify-content: center; padding: 42px; }
 .ut-product-modal-content h2 { margin: 8px 0 6px; color: #172846; font-size: 32px; line-height: 1.15; letter-spacing: -1px; }
 .ut-product-modal-price { color: #16233b; font-size: 28px; letter-spacing: -.8px; }

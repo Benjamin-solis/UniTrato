@@ -149,7 +149,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
     if (minimum !== null && Number.isFinite(minimum)) productsQuery = productsQuery.gte('price_clp', minimum)
     if (maximum !== null && Number.isFinite(maximum)) productsQuery = productsQuery.lte('price_clp', maximum)
     if (filterUniversity !== 'all') {
-      const university = universities.find((item) => item.name === filterUniversity)
+      const { data: university } = await supabase.from('universities').select('id').eq('name', filterUniversity).maybeSingle()
       if (university) {
         const { data: universityProfiles } = await supabase.from('profiles').select('id').eq('university_id', university.id)
         const sellerIds = (universityProfiles ?? []).map((profile) => profile.id)
@@ -201,7 +201,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
       setReviewedProductIds(new Set((ownReviews ?? []).map((item) => item.product_id)))
     }
     setLoading(false)
-  }, [catalogLimit, debouncedSearchTerm, filterCategory, filterUniversity, minPrice, maxPrice, sortOrder, universities])
+  }, [catalogLimit, debouncedSearchTerm, filterCategory, filterUniversity, minPrice, maxPrice, sortOrder])
 
   useEffect(() => {
     void supabase.auth.getUser().then(async ({ data }) => {

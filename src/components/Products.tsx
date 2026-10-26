@@ -26,6 +26,7 @@ const imageExtensions: Record<string, string> = {
   'image/webp': 'webp',
 }
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024
+const CATALOG_PAGE_SIZE = 24
 
 type CatalogTab = 'explore' | 'mine'
 type ActivePage = 'catalog' | 'publish' | 'settings' | 'profile'
@@ -93,6 +94,8 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
   const [profileSaving, setProfileSaving] = useState(false)
   const [reputation, setReputation] = useState<Reputation>({ average: 0, count: 0 })
   const [interests, setInterests] = useState<ProductInterest[]>([])
+  const [catalogLimit, setCatalogLimit] = useState(CATALOG_PAGE_SIZE)
+  const [hasMoreProducts, setHasMoreProducts] = useState(false)
 
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
@@ -124,10 +127,12 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
       .from('products')
       .select('id, seller_id, title, description, price_clp, category, status, image_path, created_at')
       .order('created_at', { ascending: false })
+      .range(0, catalogLimit - 1)
 
     if (fetchError) setError(fetchError.message)
     else {
       const rows = data ?? []
+      setHasMoreProducts(rows.length === catalogLimit)
       const { data: imageRows, error: imagesError } = await supabase
         .from('product_images')
         .select('id, product_id, image_path, sort_order')
@@ -151,7 +156,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
       if (!interestError) setInterests((interestRows ?? []) as ProductInterest[])
     }
     setLoading(false)
-  }, [])
+  }, [catalogLimit])
 
   useEffect(() => {
     void supabase.auth.getUser().then(async ({ data }) => {
@@ -196,6 +201,10 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
     }
     void loadUniversityLookup()
   }, [loadProducts])
+
+  function loadMoreProducts() {
+    setCatalogLimit((current) => current + CATALOG_PAGE_SIZE)
+  }
 
   async function saveProfile(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -800,6 +809,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
                     )
                   })}
                 </div>}
+                {!loading && hasMoreProducts && <div className="ut-load-more"><button type="button" className="ut-btn ut-btn-light" onClick={loadMoreProducts}>Cargar más productos</button></div>}
               </section>
             </div>
           </main>

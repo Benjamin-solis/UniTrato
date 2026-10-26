@@ -95,6 +95,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
   const [profileName, setProfileName] = useState('')
   const [profileSaving, setProfileSaving] = useState(false)
   const [reputation, setReputation] = useState<Reputation>({ average: 0, count: 0 })
+  const [reputationBySeller, setReputationBySeller] = useState<Record<string, Reputation>>({})
   const [interests, setInterests] = useState<ProductInterest[]>([])
   const [confirmedPurchaseIds, setConfirmedPurchaseIds] = useState<Set<string>>(new Set())
   const [reviewedProductIds, setReviewedProductIds] = useState<Set<string>>(new Set())
@@ -147,13 +148,22 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
     if (filterCategory !== 'all') productsQuery = productsQuery.eq('category', filterCategory)
     if (minimum !== null && Number.isFinite(minimum)) productsQuery = productsQuery.gte('price_clp', minimum)
     if (maximum !== null && Number.isFinite(maximum)) productsQuery = productsQuery.lte('price_clp', maximum)
+    const sortColumn = sortOrder === 'recent' ? 'created_at' : 'price_clp'
     const { data, error: fetchError } = await productsQuery
-      .order('created_at', { ascending: false }).range(0, catalogLimit - 1)
+      .order(sortColumn, { ascending: sortOrder === 'price-asc' }).range(0, catalogLimit - 1)
 
     if (fetchError) setError(fetchError.message)
     else {
       const rows = data ?? []
       setHasMoreProducts(rows.length === catalogLimit)
+      const { data: reviewRows } = await supabase.from('reviews').select('reviewed_user_id, rating')
+      const reviewMap = (reviewRows ?? []).reduce<Record<string, Reputation>>((map, review) => {
+        const current = map[review.reviewed_user_id] ?? { average: 0, count: 0 }
+        map[review.reviewed_user_id] = { average: current.average + review.rating, count: current.count + 1 }
+        return map
+      }, {})
+      Object.values(reviewMap).forEach((value) => { value.average /= value.count })
+      setReputationBySeller(reviewMap)
       const { data: imageRows, error: imagesError } = await supabase
         .from('product_images')
         .select('id, product_id, image_path, sort_order')
@@ -183,7 +193,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
       setReviewedProductIds(new Set((ownReviews ?? []).map((item) => item.product_id)))
     }
     setLoading(false)
-  }, [catalogLimit, debouncedSearchTerm, filterCategory, minPrice, maxPrice])
+  }, [catalogLimit, debouncedSearchTerm, filterCategory, minPrice, maxPrice, sortOrder])
 
   useEffect(() => {
     void supabase.auth.getUser().then(async ({ data }) => {
@@ -533,6 +543,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
     if (updateError) setError(updateError.message)
     else {
       setInterests((current) => current.map((item) => item.id === interest.id ? { ...item, status } : item))
+      await loadProducts()
       setSuccess(status === 'confirmed' ? 'Venta confirmada. El comprador ya podrá dejar una reseña.' : 'Interés rechazado.')
     }
     setBusyId(null)
@@ -818,6 +829,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
                           <h3><button type="button" className="ut-product-title-button" onClick={() => { setSelectedImageIndex(0); setSelectedProduct(product) }}>{product.title}</button></h3>
                           <strong className="ut-product-price">${product.price_clp.toLocaleString('es-CL')}</strong>
                           <span className="ut-product-quantity">{product.quantity > 1 ? `${product.quantity} unidades disponibles` : '1 unidad disponible'}</span>
+                          {reputationBySeller[product.seller_id] && <span className="ut-product-reputation">★ {reputationBySeller[product.seller_id].average.toFixed(1)} ({reputationBySeller[product.seller_id].count})</span>}
                           <p className="ut-product-description">{product.description || 'Sin descripción adicional.'}</p>
                           <div className="ut-university"><span aria-hidden="true">◈</span> {universityBySeller[product.seller_id] ?? 'Universidad no disponible'}</div>
                           {!mine && product.status === 'available' && (

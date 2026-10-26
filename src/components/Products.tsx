@@ -123,11 +123,18 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
 
   const loadProducts = useCallback(async () => {
     setLoading(true)
-    const { data, error: fetchError } = await supabase
+    let productsQuery = supabase
       .from('products')
       .select('id, seller_id, title, description, price_clp, category, status, image_path, created_at')
-      .order('created_at', { ascending: false })
-      .range(0, catalogLimit - 1)
+    const term = searchTerm.trim().replace(/[(),]/g, ' ')
+    const minimum = minPrice.trim() === '' ? null : Number(minPrice)
+    const maximum = maxPrice.trim() === '' ? null : Number(maxPrice)
+    if (term) productsQuery = productsQuery.or(`title.ilike.%${term}%,description.ilike.%${term}%`)
+    if (filterCategory !== 'all') productsQuery = productsQuery.eq('category', filterCategory)
+    if (minimum !== null && Number.isFinite(minimum)) productsQuery = productsQuery.gte('price_clp', minimum)
+    if (maximum !== null && Number.isFinite(maximum)) productsQuery = productsQuery.lte('price_clp', maximum)
+    const { data, error: fetchError } = await productsQuery
+      .order('created_at', { ascending: false }).range(0, catalogLimit - 1)
 
     if (fetchError) setError(fetchError.message)
     else {
@@ -156,7 +163,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
       if (!interestError) setInterests((interestRows ?? []) as ProductInterest[])
     }
     setLoading(false)
-  }, [catalogLimit])
+  }, [catalogLimit, searchTerm, filterCategory, minPrice, maxPrice])
 
   useEffect(() => {
     void supabase.auth.getUser().then(async ({ data }) => {

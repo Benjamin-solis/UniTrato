@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { supabase } from '../lib/supabase'
 
@@ -11,6 +11,7 @@ type Product = {
   category: string
   status: 'available' | 'sold' | 'hidden'
   image_path: string | null
+  created_at: string
 }
 
 const categories = [
@@ -22,6 +23,9 @@ const imageExtensions: Record<string, string> = {
   'image/webp': 'webp',
 }
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024
+
+type CatalogTab = 'explore' | 'mine'
+type SortOrder = 'recent' | 'price-asc' | 'price-desc'
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : 'Ocurrió un error inesperado.'
@@ -43,6 +47,15 @@ function publicImageUrl(path: string): string {
 export default function Products() {
   const [products, setProducts] = useState<Product[]>([])
   const [userId, setUserId] = useState<string | null>(null)
+  const [universities, setUniversities] = useState<{ id: string; name: string }[]>([])
+  const [universityBySeller, setUniversityBySeller] = useState<Record<string, string>>({})
+  const [catalogTab, setCatalogTab] = useState<CatalogTab>('explore')
+  const [searchTerm, setSearchTerm] = useState('')
+  const [filterCategory, setFilterCategory] = useState('all')
+  const [filterUniversity, setFilterUniversity] = useState('all')
+  const [minPrice, setMinPrice] = useState('')
+  const [maxPrice, setMaxPrice] = useState('')
+  const [sortOrder, setSortOrder] = useState<SortOrder>('recent')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -76,7 +89,7 @@ export default function Products() {
     setLoading(true)
     const { data, error: fetchError } = await supabase
       .from('products')
-      .select('id, seller_id, title, description, price_clp, category, status, image_path')
+      .select('id, seller_id, title, description, price_clp, category, status, image_path, created_at')
       .order('created_at', { ascending: false })
 
     if (fetchError) setError(fetchError.message)
@@ -89,7 +102,62 @@ export default function Products() {
       setUserId(data.user?.id ?? null)
     })
     void loadProducts()
+
+    // Unimos los perfiles con las universidades para mostrar la institución
+    // del vendedor. Para el MVP esta consulta es simple; al crecer el catálogo
+    // se sustituirá por una consulta paginada desde Supabase.
+    async function loadUniversityLookup() {
+      const [{ data: profiles, error: profilesError },
+        { data: universityRows, error: universitiesError }] = await Promise.all([
+        supabase.from('profiles').select('id, university_id'),
+        supabase.from('universities').select('id, name').eq('is_active', true),
+      ])
+
+      if (profilesError || universitiesError) {
+        setError(profilesError?.message ?? universitiesError?.message ?? 'Error cargando universidades.')
+        return
+      }
+
+      const rows = universityRows ?? []
+      const names = Object.fromEntries(rows.map((university) => [university.id, university.name]))
+      const sellerNames = Object.fromEntries((profiles ?? []).map((profile) => [
+        profile.id,
+        names[profile.university_id] ?? 'Universidad no disponible',
+      ]))
+      setUniversities(rows)
+      setUniversityBySeller(sellerNames)
+    }
+    void loadUniversityLookup()
   }, [loadProducts])
+
+  // Filtros del catálogo: las publicaciones vendidas solo se muestran a su dueño
+  // en "Mis publicaciones". Los filtros son locales para el MVP.
+  const visibleProducts = useMemo(() => {
+    const term = searchTerm.trim().toLocaleLowerCase('es-CL')
+    const minimum = minPrice.trim() === '' ? null : Number(minPrice)
+    const maximum = maxPrice.trim() === '' ? null : Number(maxPrice)
+
+    return products
+      .filter((product) => {
+        if (catalogTab === 'mine') return product.seller_id === userId
+        return product.status === 'available'
+      })
+      .filter((product) => !term ||
+        `${product.title} ${product.description}`.toLocaleLowerCase('es-CL').includes(term))
+      .filter((product) => filterCategory === 'all' || product.category === filterCategory)
+      .filter((product) => filterUniversity === 'all' ||
+        universityBySeller[product.seller_id] === filterUniversity)
+      .filter((product) => minimum === null ||
+        (Number.isFinite(minimum) && product.price_clp >= minimum))
+      .filter((product) => maximum === null ||
+        (Number.isFinite(maximum) && product.price_clp <= maximum))
+      .sort((a, b) => {
+        if (sortOrder === 'price-asc') return a.price_clp - b.price_clp
+        if (sortOrder === 'price-desc') return b.price_clp - a.price_clp
+        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      })
+  }, [products, userId, catalogTab, searchTerm, filterCategory,
+    filterUniversity, universityBySeller, minPrice, maxPrice, sortOrder])
 
   // Siempre crea un archivo nuevo. Si ya había foto, la elimina DESPUÉS
   // de actualizar el producto para no dejar la publicación sin imagen.
@@ -348,11 +416,77 @@ export default function Products() {
       {success && <p role="status" style={{ color: '#4ade80' }}>{success}</p>}
 
       <hr style={{ margin: '32px 0' }} />
-      <h2>Productos disponibles y mis publicaciones</h2>
-      {loading && <p>Cargando productos...</p>}
-      {!loading && products.length === 0 && <p>No hay publicaciones todavía.</p>}
+      <h2>Explorar productos</h2>
+      <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
+        <button type="button" aria-pressed={catalogTab === 'explore'}
+          onClick={() => setCatalogTab('explore')}>
+          Explorar
+        </button>
+        <button type="button" aria-pressed={catalogTab === 'mine'}
+          onClick={() => setCatalogTab('mine')}>
+          Mis publicaciones
+        </button>
+      </div>
 
-      {products.map((product) => {
+      <div style={{ display: 'grid', gap: 10, marginBottom: 24 }}>
+        <label htmlFor="search-products">Buscar por nombre o descripción</label>
+        <input id="search-products" type="search" placeholder="Ej: iPhone, apuntes, bicicleta"
+          value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
+
+        <label htmlFor="category-filter">Categoría</label>
+        <select id="category-filter" value={filterCategory}
+          onChange={(e) => setFilterCategory(e.target.value)}>
+          <option value="all">Todas las categorías</option>
+          {categories.map((item) => <option key={item} value={item}>{item}</option>)}
+        </select>
+
+        <label htmlFor="university-filter">Universidad del vendedor</label>
+        <select id="university-filter" value={filterUniversity}
+          onChange={(e) => setFilterUniversity(e.target.value)}>
+          <option value="all">Todas las universidades</option>
+          {universities.map((university) => (
+            <option key={university.id} value={university.name}>{university.name}</option>
+          ))}
+        </select>
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <div style={{ display: 'grid', gap: 6 }}>
+            <label htmlFor="min-price">Precio mínimo</label>
+            <input id="min-price" type="number" min={0} step={1} placeholder="0"
+              value={minPrice} onChange={(e) => setMinPrice(e.target.value)} />
+          </div>
+          <div style={{ display: 'grid', gap: 6 }}>
+            <label htmlFor="max-price">Precio máximo</label>
+            <input id="max-price" type="number" min={0} step={1} placeholder="150000"
+              value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} />
+          </div>
+        </div>
+
+        <label htmlFor="sort-order">Ordenar por</label>
+        <select id="sort-order" value={sortOrder}
+          onChange={(e) => setSortOrder(e.target.value as SortOrder)}>
+          <option value="recent">Más recientes</option>
+          <option value="price-asc">Menor precio</option>
+          <option value="price-desc">Mayor precio</option>
+        </select>
+        <button type="button" onClick={() => {
+          setSearchTerm('')
+          setFilterCategory('all')
+          setFilterUniversity('all')
+          setMinPrice('')
+          setMaxPrice('')
+          setSortOrder('recent')
+        }}>Limpiar filtros</button>
+      </div>
+
+      {loading ? <p>Cargando productos...</p> : (
+        <p>{visibleProducts.length} {visibleProducts.length === 1 ? 'producto encontrado' : 'productos encontrados'}</p>
+      )}
+      {!loading && visibleProducts.length === 0 && (
+        <p>No hay productos que coincidan con los filtros.</p>
+      )}
+
+      {visibleProducts.map((product) => {
         const mine = product.seller_id === userId
         const busy = busyId === product.id
 
@@ -367,6 +501,7 @@ export default function Products() {
             <p>{product.description}</p>
             <p><strong>${product.price_clp.toLocaleString('es-CL')}</strong></p>
             <p>Categoría: {product.category}</p>
+            <p>Universidad: {universityBySeller[product.seller_id] ?? 'No disponible'}</p>
             <p>Estado: {product.status === 'sold' ? 'Vendido' :
               product.status === 'hidden' ? 'Oculto' : 'Disponible'}</p>
 

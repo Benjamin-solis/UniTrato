@@ -6,6 +6,7 @@ import Products from './components/Products'
 
 type Step = 'email' | 'code' | 'signed-in'
 type Theme = 'light' | 'dark' | 'system'
+interface BeforeInstallPromptEvent extends Event { prompt: () => Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }> }
 
 const allowedDomains = [
   'miuandes.cl',
@@ -14,6 +15,8 @@ const allowedDomains = [
 ]
 
 function App() {
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
+  const [showInstall, setShowInstall] = useState(false)
   const [email, setEmail] = useState('')
   const [code, setCode] = useState('')
   const [step, setStep] = useState<Step>('email')
@@ -21,6 +24,21 @@ function App() {
   const [loading, setLoading] = useState(false)
   const [university, setUniversity] = useState('')
   const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem('unitrato-theme') as Theme) || 'system')
+
+  useEffect(() => {
+    const splash = document.getElementById('splash')
+    window.setTimeout(() => splash?.classList.add('is-hidden'), 450)
+    const onPrompt = (event: Event) => { event.preventDefault(); setInstallPrompt(event as BeforeInstallPromptEvent); setShowInstall(true) }
+    window.addEventListener('beforeinstallprompt', onPrompt)
+    return () => window.removeEventListener('beforeinstallprompt', onPrompt)
+  }, [])
+
+  async function installApp() {
+    if (!installPrompt) return
+    await installPrompt.prompt()
+    setShowInstall(false)
+    setInstallPrompt(null)
+  }
 
   // Detectar si el usuario tiene una sesión activa
   useEffect(() => {
@@ -182,6 +200,7 @@ function App() {
 
   return (
     <main className={step === 'signed-in' ? 'app-shell app-shell-marketplace' : 'app-shell app-shell-auth'}>
+      {showInstall && step === 'signed-in' && <div className="install-banner"><span><strong>Instala UniTrato</strong><small>Accede más rápido desde tu pantalla de inicio.</small></span><button type="button" onClick={() => void installApp()}>Instalar</button><button type="button" aria-label="Cerrar" onClick={() => setShowInstall(false)}>×</button></div>}
       {step !== 'signed-in' && (
         <header className="auth-branding">
           <div className="auth-brand-mark">U</div>

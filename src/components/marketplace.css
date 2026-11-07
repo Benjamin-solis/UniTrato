@@ -147,8 +147,31 @@ body:has(.ut-marketplace) #root { width:100%; max-width:none; padding:0; margin:
 .ut-profile-contact-section > p { margin:0 0 14px; color:#8290a4; }
 .ut-profile-contact-section .ut-contact-settings { margin-top:14px; }
 .ut-seller { display:flex; align-items:center; gap:6px; margin-top:8px; color:#64748b; font-size:12px; font-weight:700; }
+.ut-seller-button { border:0; background:transparent; padding:0; font:inherit; cursor:pointer; text-align:left; }
+.ut-seller-button:hover { color:#2b59dc; text-decoration:underline; }
+.ut-product-date { display:block; margin-top:5px; color:#93a1b2; font-size:11px; }
 .ut-product-modal-seller { margin-top:12px; color:#64748b; font-size:14px; }
 .ut-product-modal-seller strong { color:#263b58; }
+.ut-seller-modal { position:relative; width:min(560px, calc(100vw - 32px)); max-height:min(720px, calc(100vh - 32px)); overflow:auto; padding:34px; border:1px solid #e4eaf2; border-radius:24px; background:#fff; box-shadow:0 24px 80px #102a4338; }
+.ut-seller-hero { display:flex; align-items:center; gap:18px; padding-bottom:24px; border-bottom:1px solid #edf1f6; }
+.ut-seller-hero h2 { margin:4px 0; color:#263b58; font-size:28px; }
+.ut-seller-hero p { margin:0; color:#8290a4; }
+.ut-seller-avatar { width:76px; height:76px; border-radius:24px; object-fit:cover; }
+.ut-seller-avatar-fallback { display:grid; place-items:center; background:linear-gradient(135deg,#2b59dc,#6c8df0); color:#fff; font-size:25px; font-weight:850; }
+.ut-seller-rating { display:flex; align-items:baseline; gap:10px; padding:22px 0; }
+.ut-seller-rating strong { color:#e49a21; font-size:28px; }
+.ut-seller-rating span { color:#8290a4; }
+.ut-seller-modal h3 { margin:0 0 14px; color:#263b58; font-size:18px; }
+.ut-empty-review { color:#8290a4; }
+.ut-seller-reviews { display:grid; gap:14px; }
+.ut-seller-review { padding:16px; border:1px solid #edf1f6; border-radius:16px; }
+.ut-review-author { display:flex; align-items:center; gap:8px; color:#263b58; font-size:13px; }
+.ut-review-author img, .ut-review-author > span { width:28px; height:28px; border-radius:10px; object-fit:cover; }
+.ut-review-author > span { display:grid; place-items:center; background:#eaf1ff; color:#2b59dc; font-size:10px; font-weight:800; }
+.ut-review-author time { margin-left:auto; color:#93a1b2; font-size:11px; }
+.ut-review-rating { margin-top:10px; color:#e49a21; letter-spacing:1px; }
+.ut-review-rating span { color:#d9e2ec; }
+.ut-seller-review p { margin:8px 0 0; color:#51657d; line-height:1.5; }
 .ut-profile-fields { display:grid; grid-template-columns:1fr 1fr; gap:0 20px; min-width:0; }
 .ut-profile-fields .ut-field { grid-column:1 / -1; }
 .ut-profile-info { display:flex; flex-direction:column; gap:4px; padding-top:12px; border-top:1px solid #edf1f6; min-width:0; }
@@ -208,6 +231,7 @@ body:has(.ut-marketplace) #root { width:100%; max-width:none; padding:0; margin:
  .ut-profile-panel { grid-template-columns:1fr; gap:18px; padding:20px; }
  .ut-profile-avatar { width:58px; height:58px; border-radius:18px; font-size:24px; }
  .ut-profile-avatar-image { width:58px; height:58px; border-radius:18px; }
+ .ut-seller-modal { padding:24px; }
  .ut-profile-fields { grid-template-columns:1fr; gap:12px; }
  .ut-profile-fields .ut-field { margin-bottom:4px; }
  .ut-profile-panel > .ut-btn { width:100%; }

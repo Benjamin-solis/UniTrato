@@ -14,6 +14,19 @@ const allowedDomains = [
   'alumnos.uai.cl',
 ]
 
+function readableAuthError(error: { message?: unknown; code?: unknown; status?: unknown }) {
+  const rawMessage = typeof error.message === 'string' ? error.message.trim() : ''
+  const code = typeof error.code === 'string' ? error.code : ''
+
+  if (rawMessage && rawMessage !== '{}') return rawMessage
+
+  if (code === 'unexpected_failure' || error.status === 500) {
+    return 'No pudimos enviar el código en este momento. El servicio de correo está rechazando el envío. Inténtalo nuevamente en un minuto.'
+  }
+
+  return 'No pudimos enviar el código. Revisa el correo e inténtalo nuevamente.'
+}
+
 function isExternalEmail(value: string): boolean {
   return /^[^\s@]+@gmail\.com$/i.test(value.trim())
 }
@@ -154,7 +167,7 @@ function App() {
     setLoading(false)
 
     if (error) {
-      setMessage(error.message)
+      setMessage(readableAuthError(error))
       return
     }
 

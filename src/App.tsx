@@ -12,7 +12,12 @@ const allowedDomains = [
   'miuandes.cl',
   'estudiante.uc.cl',
   'alumnos.uai.cl',
+  'gmail.com',
 ]
+
+function isExternalEmail(value: string): boolean {
+  return value.trim().toLowerCase().endsWith('@gmail.com')
+}
 
 function App() {
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
@@ -86,6 +91,11 @@ function App() {
         return
       }
 
+      if (!profile.university_id || isExternalEmail(user.email ?? '')) {
+        setUniversity('Usuario externo')
+        return
+      }
+
       const { data: universityData, error: universityError } =
         await supabase
           .from('universities')
@@ -132,7 +142,7 @@ function App() {
     const domain = normalizedEmail.split('@')[1]
 
     if (!allowedDomains.includes(domain ?? '')) {
-      setMessage('Debes usar un correo universitario autorizado.')
+      setMessage('Usa un correo universitario admitido o una cuenta Gmail para registrarte como externo.')
       return
     }
 
@@ -221,9 +231,9 @@ function App() {
           <h2>Bienvenido a tu comunidad</h2>
           <p className="auth-card-description">Compra y vende con estudiantes verificados de tu universidad.</p>
 
-          <label className="auth-field-label" htmlFor="institutional-email">Correo institucional</label>
+          <label className="auth-field-label" htmlFor="institutional-email">Correo de acceso</label>
           <input id="institutional-email" className="auth-input" type="email" required
-            placeholder="nombre@miuandes.cl" value={email} onChange={(e) => setEmail(e.target.value)} />
+            placeholder="nombre@miuandes.cl o usuario@gmail.com" value={email} onChange={(e) => setEmail(e.target.value)} />
           <label className="auth-remember"><input type="checkbox" defaultChecked /> Mantener mi sesión iniciada en este dispositivo</label>
 
           <button className="auth-submit" disabled={loading} type="submit">

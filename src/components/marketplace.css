@@ -171,6 +171,14 @@ body:has(.ut-marketplace) #root { width:100%; max-width:none; padding:0; margin:
 .ut-review-author time { margin-left:auto; color:#93a1b2; font-size:11px; }
 .ut-review-rating { margin-top:10px; color:#e49a21; letter-spacing:1px; }
 .ut-review-rating span { color:#d9e2ec; }
+.ut-product-reviews { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--ut-border); }
+.ut-product-reviews-heading { display:flex; align-items:baseline; justify-content:space-between; gap:12px; }
+.ut-product-reviews h3 { margin:0; color:#263b58; font-size:15px; }
+.ut-product-review-summary { color:#e49a21; font-size:12px; font-weight:700; text-align:right; }
+.ut-product-review-list { display:grid; gap:12px; margin-top:12px; }
+.ut-product-review { padding:11px 12px; border:1px solid var(--ut-border); border-radius:12px; background:var(--ut-surface); }
+.ut-product-review p { margin:7px 0 0 36px; color:#64748b; font-size:13px; line-height:1.45; }
+.ut-see-all-reviews { justify-self:start; border:0; padding:0; background:transparent; color:#2b59dc; font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
 .ut-seller-review p { margin:8px 0 0; color:#51657d; line-height:1.5; }
 .ut-profile-fields { display:grid; grid-template-columns:1fr 1fr; gap:0 20px; min-width:0; }
 .ut-profile-fields .ut-field { grid-column:1 / -1; }

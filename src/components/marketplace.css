@@ -138,6 +138,17 @@ body:has(.ut-marketplace) #root { width:100%; max-width:none; padding:0; margin:
 .ut-contact-settings .ut-btn { justify-self:start; }
 .ut-profile-panel { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:24px; max-width:760px; padding:28px; }
 .ut-profile-avatar { display:grid; place-items:center; width:72px; height:72px; border-radius:22px; background:linear-gradient(135deg,#2b59dc,#6c8df0); color:#fff; font-size:30px; font-weight:850; box-shadow:0 10px 24px #2b59dc2e; }
+.ut-profile-avatar-wrap { display:flex; flex-direction:column; align-items:center; gap:10px; }
+.ut-profile-avatar-image { width:72px; height:72px; border-radius:22px; object-fit:cover; box-shadow:0 10px 24px #2b59dc2e; }
+.ut-avatar-upload { color:#2b59dc; cursor:pointer; font-size:11px; font-weight:800; }
+.ut-avatar-upload input { display:none; }
+.ut-profile-contact-section { max-width:760px; margin-top:28px; }
+.ut-profile-contact-section h3 { margin:6px 0; color:#263b58; font-size:22px; }
+.ut-profile-contact-section > p { margin:0 0 14px; color:#8290a4; }
+.ut-profile-contact-section .ut-contact-settings { margin-top:14px; }
+.ut-seller { display:flex; align-items:center; gap:6px; margin-top:8px; color:#64748b; font-size:12px; font-weight:700; }
+.ut-product-modal-seller { margin-top:12px; color:#64748b; font-size:14px; }
+.ut-product-modal-seller strong { color:#263b58; }
 .ut-profile-fields { display:grid; grid-template-columns:1fr 1fr; gap:0 20px; min-width:0; }
 .ut-profile-fields .ut-field { grid-column:1 / -1; }
 .ut-profile-info { display:flex; flex-direction:column; gap:4px; padding-top:12px; border-top:1px solid #edf1f6; min-width:0; }
@@ -196,6 +207,7 @@ body:has(.ut-marketplace) #root { width:100%; max-width:none; padding:0; margin:
  .ut-contact-settings { padding:18px; }
  .ut-profile-panel { grid-template-columns:1fr; gap:18px; padding:20px; }
  .ut-profile-avatar { width:58px; height:58px; border-radius:18px; font-size:24px; }
+ .ut-profile-avatar-image { width:58px; height:58px; border-radius:18px; }
  .ut-profile-fields { grid-template-columns:1fr; gap:12px; }
  .ut-profile-fields .ut-field { margin-bottom:4px; }
  .ut-profile-panel > .ut-btn { width:100%; }

@@ -1,4 +1,5 @@
-const CACHE_NAME = 'unitrato-shell-v2'
+// Bump this whenever the app shell changes so installed PWAs discard stale UI.
+const CACHE_NAME = 'unitrato-shell-v3'
 const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png']
 
 self.addEventListener('install', (event) => {

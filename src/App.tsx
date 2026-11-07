@@ -239,7 +239,7 @@ function App() {
           <button className="auth-submit" disabled={loading} type="submit">
             {loading ? 'Enviando...' : 'Enviar código'}
           </button>
-          <p className="auth-card-note"><span aria-hidden="true">✓</span> Solo usamos tu correo para verificar que perteneces a una universidad admitida.</p>
+          <p className="auth-card-note"><span aria-hidden="true">✓</span> Verificamos tu correo. Gmail se identifica como usuario externo.</p>
         </form>
       )}
 

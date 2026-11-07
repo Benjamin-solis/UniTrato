@@ -18,6 +18,7 @@ type Product = {
   imagePaths: string[]
 }
 type SellerProfile = { first_name: string | null; last_name: string | null; display_name: string | null; avatar_path: string | null }
+type SellerReview = { id: string; reviewed_user_id: string; reviewer_id: string; rating: number; comment: string; created_at: string }
 
 const categories = [
   'Libros', 'Tecnología', 'Ropa', 'Muebles', 'Deportes', 'Otros',
@@ -104,6 +105,8 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
   const [profileSaving, setProfileSaving] = useState(false)
   const [reputation, setReputation] = useState<Reputation>({ average: 0, count: 0 })
   const [reputationBySeller, setReputationBySeller] = useState<Record<string, Reputation>>({})
+  const [reviewsBySeller, setReviewsBySeller] = useState<Record<string, SellerReview[]>>({})
+  const [selectedSellerId, setSelectedSellerId] = useState<string | null>(null)
   const [interests, setInterests] = useState<ProductInterest[]>([])
   const [confirmedPurchaseIds, setConfirmedPurchaseIds] = useState<Set<string>>(new Set())
   const [reviewedProductIds, setReviewedProductIds] = useState<Set<string>>(new Set())
@@ -172,7 +175,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
     else {
       const rows = data ?? []
       setHasMoreProducts(rows.length === catalogLimit)
-      const { data: reviewRows } = await supabase.from('reviews').select('reviewed_user_id, rating')
+      const { data: reviewRows } = await supabase.from('reviews').select('id, reviewed_user_id, reviewer_id, rating, comment, created_at').order('created_at', { ascending: false })
       const reviewMap = (reviewRows ?? []).reduce<Record<string, Reputation>>((map, review) => {
         const current = map[review.reviewed_user_id] ?? { average: 0, count: 0 }
         map[review.reviewed_user_id] = { average: current.average + review.rating, count: current.count + 1 }
@@ -180,6 +183,11 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
       }, {})
       Object.values(reviewMap).forEach((value) => { value.average /= value.count })
       setReputationBySeller(reviewMap)
+      const reviewsMap = (reviewRows ?? []).reduce<Record<string, SellerReview[]>>((map, review) => {
+        ;(map[review.reviewed_user_id] ??= []).push(review as SellerReview)
+        return map
+      }, {})
+      setReviewsBySeller(reviewsMap)
       const { data: imageRows, error: imagesError } = await supabase
         .from('product_images')
         .select('id, product_id, image_path, sort_order')
@@ -309,6 +317,15 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
   function sellerName(sellerId: string): string {
     const profile = sellerProfiles[sellerId]
     return profile ? `${profile.first_name ?? ''} ${profile.last_name ?? ''}`.trim() || profile.display_name || 'Estudiante verificado' : 'Estudiante verificado'
+  }
+
+  function sellerInitials(sellerId: string): string {
+    const profile = sellerProfiles[sellerId]
+    return `${profile?.first_name?.[0] ?? ''}${profile?.last_name?.[0] ?? ''}`.toUpperCase() || 'U'
+  }
+
+  function formatDate(value: string): string {
+    return new Intl.DateTimeFormat('es-CL', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(value))
   }
 
   // Filtros del catálogo: las publicaciones vendidas solo se muestran a su dueño
@@ -913,7 +930,8 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
                           {reputationBySeller[product.seller_id] && <span className="ut-product-reputation">★ {reputationBySeller[product.seller_id].average.toFixed(1)} ({reputationBySeller[product.seller_id].count})</span>}
                           <p className="ut-product-description">{product.description || 'Sin descripción adicional.'}</p>
                           <div className="ut-university"><span aria-hidden="true">◈</span> {universityBySeller[product.seller_id] ?? 'Universidad no disponible'}</div>
-                          <div className="ut-seller"><span aria-hidden="true">♙</span> Publicado por {sellerName(product.seller_id)}</div>
+                          <button type="button" className="ut-seller ut-seller-button" onClick={() => setSelectedSellerId(product.seller_id)}><span aria-hidden="true">♙</span> Publicado por {sellerName(product.seller_id)}</button>
+                          <span className="ut-product-date">Publicado el {formatDate(product.created_at)}</span>
                           {!mine && product.status === 'available' && (
                             <button type="button" className="ut-btn ut-whatsapp" disabled={contactingId === product.id}
                               onClick={() => void contactSeller(product)}>
@@ -1002,7 +1020,8 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
                 <p className="ut-product-modal-description">{selectedProduct.description || 'El vendedor no agregó una descripción adicional.'}</p>
                 <div className="ut-product-modal-university"><span aria-hidden="true">◈</span>
                   {universityBySeller[selectedProduct.seller_id] ?? 'Universidad no disponible'}</div>
-                <div className="ut-product-modal-seller">Publicado por <strong>{sellerName(selectedProduct.seller_id)}</strong></div>
+                <button type="button" className="ut-product-modal-seller ut-seller-button" onClick={() => setSelectedSellerId(selectedProduct.seller_id)}>Publicado por <strong>{sellerName(selectedProduct.seller_id)}</strong> · Ver perfil</button>
+                <span className="ut-product-date">Publicado el {formatDate(selectedProduct.created_at)}</span>
                 {selectedProduct.seller_id !== userId && selectedProduct.status === 'available' && (
                   <div className="ut-contact-quantity"><label htmlFor="ut-requested-quantity">Cantidad a solicitar</label><input id="ut-requested-quantity" type="number" min={1} max={selectedProduct.quantity} value={requestedQuantity} onChange={(e) => setRequestedQuantity(e.target.value)} />
                   <button type="button" className="ut-btn ut-whatsapp" disabled={contactingId === selectedProduct.id || Number(requestedQuantity) > selectedProduct.quantity || Number(requestedQuantity) < 1}
@@ -1020,6 +1039,24 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
                 </form>}
                 {reviewedProductIds.has(selectedProduct.id) && <p className="ut-review-done">✓ Ya dejaste una reseña para esta compra.</p>}
               </div>
+            </section>
+          </div>
+        )}
+        {selectedSellerId && (
+          <div className="ut-product-modal-backdrop" role="presentation" onClick={() => setSelectedSellerId(null)}>
+            <section className="ut-seller-modal" role="dialog" aria-modal="true" aria-labelledby="ut-seller-modal-title" onClick={(e) => e.stopPropagation()}>
+              <button type="button" className="ut-product-modal-close" aria-label="Cerrar perfil" onClick={() => setSelectedSellerId(null)}>×</button>
+              <div className="ut-seller-hero">
+                {sellerProfiles[selectedSellerId]?.avatar_path ? <img className="ut-seller-avatar" src={publicAvatarUrl(sellerProfiles[selectedSellerId].avatar_path!)} alt={`Foto de ${sellerName(selectedSellerId)}`} /> : <div className="ut-seller-avatar ut-seller-avatar-fallback">{sellerInitials(selectedSellerId)}</div>}
+                <div><span className="ut-kicker">VENDEDOR</span><h2 id="ut-seller-modal-title">{sellerName(selectedSellerId)}</h2><p>{universityBySeller[selectedSellerId] ?? 'Universidad verificada'}</p></div>
+              </div>
+              <div className="ut-seller-rating"><strong>★ {reputationBySeller[selectedSellerId]?.average.toFixed(1) ?? '—'}</strong><span>{reviewsBySeller[selectedSellerId]?.length ?? 0} {(reviewsBySeller[selectedSellerId]?.length ?? 0) === 1 ? 'reseña' : 'reseñas'}</span></div>
+              <h3>Reseñas de otros estudiantes</h3>
+              {(reviewsBySeller[selectedSellerId] ?? []).length === 0 ? <p className="ut-empty-review">Este vendedor todavía no tiene reseñas.</p> : <div className="ut-seller-reviews">{reviewsBySeller[selectedSellerId].map((review) => <article className="ut-seller-review" key={review.id}>
+                <div className="ut-review-author">{sellerProfiles[review.reviewer_id]?.avatar_path ? <img src={publicAvatarUrl(sellerProfiles[review.reviewer_id].avatar_path!)} alt="" /> : <span>{sellerInitials(review.reviewer_id)}</span>}<strong>{sellerName(review.reviewer_id)}</strong><time dateTime={review.created_at}>{formatDate(review.created_at)}</time></div>
+                <div className="ut-review-rating" aria-label={`${review.rating} de 5 estrellas`}>{'★'.repeat(review.rating)}<span>{'★'.repeat(5 - review.rating)}</span></div>
+                {review.comment && <p>{review.comment}</p>}
+              </article>)}</div>}
             </section>
           </div>
         )}

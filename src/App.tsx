@@ -12,11 +12,10 @@ const allowedDomains = [
   'miuandes.cl',
   'estudiante.uc.cl',
   'alumnos.uai.cl',
-  'gmail.com',
 ]
 
 function isExternalEmail(value: string): boolean {
-  return value.trim().toLowerCase().endsWith('@gmail.com')
+  return /^[^\s@]+@gmail\.com$/i.test(value.trim())
 }
 
 function App() {
@@ -139,9 +138,9 @@ function App() {
     setMessage('')
 
     const normalizedEmail = email.trim().toLowerCase()
-    const domain = normalizedEmail.split('@')[1]
+    const domain = normalizedEmail.split('@').pop() ?? ''
 
-    if (!allowedDomains.includes(domain ?? '')) {
+    if (!allowedDomains.includes(domain) && !isExternalEmail(normalizedEmail)) {
       setMessage('Usa un correo universitario admitido o una cuenta Gmail para registrarte como externo.')
       return
     }

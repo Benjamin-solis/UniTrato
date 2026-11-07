@@ -1022,6 +1022,28 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
                   {universityBySeller[selectedProduct.seller_id] ?? 'Universidad no disponible'}</div>
                 <button type="button" className="ut-product-modal-seller ut-seller-button" onClick={() => setSelectedSellerId(selectedProduct.seller_id)}>Publicado por <strong>{sellerName(selectedProduct.seller_id)}</strong> · Ver perfil</button>
                 <span className="ut-product-date">Publicado el {formatDate(selectedProduct.created_at)}</span>
+                <section className="ut-product-reviews" aria-labelledby="ut-product-reviews-title">
+                  <div className="ut-product-reviews-heading">
+                    <h3 id="ut-product-reviews-title">Reseñas del vendedor</h3>
+                    <span className="ut-product-review-summary">
+                      {reputationBySeller[selectedProduct.seller_id]
+                        ? <>★ {reputationBySeller[selectedProduct.seller_id].average.toFixed(1)} · {reviewsBySeller[selectedProduct.seller_id]?.length ?? 0} {(reviewsBySeller[selectedProduct.seller_id]?.length ?? 0) === 1 ? 'reseña' : 'reseñas'}</>
+                        : 'Todavía no tiene reseñas'}
+                    </span>
+                  </div>
+                  {(reviewsBySeller[selectedProduct.seller_id] ?? []).length > 0 && <div className="ut-product-review-list">
+                    {reviewsBySeller[selectedProduct.seller_id].slice(0, 3).map((review) => <article className="ut-product-review" key={review.id}>
+                      <div className="ut-review-author">
+                        {sellerProfiles[review.reviewer_id]?.avatar_path ? <img src={publicAvatarUrl(sellerProfiles[review.reviewer_id].avatar_path!)} alt="" /> : <span>{sellerInitials(review.reviewer_id)}</span>}
+                        <strong>{sellerName(review.reviewer_id)}</strong>
+                        <time dateTime={review.created_at}>{formatDate(review.created_at)}</time>
+                      </div>
+                      <div className="ut-review-rating" aria-label={`${review.rating} de 5 estrellas`}>{'★'.repeat(review.rating)}<span>{'★'.repeat(5 - review.rating)}</span></div>
+                      {review.comment && <p>{review.comment}</p>}
+                    </article>)}
+                    {(reviewsBySeller[selectedProduct.seller_id]?.length ?? 0) > 3 && <button type="button" className="ut-see-all-reviews" onClick={() => setSelectedSellerId(selectedProduct.seller_id)}>Ver todas las reseñas en el perfil →</button>}
+                  </div>}
+                </section>
                 {selectedProduct.seller_id !== userId && selectedProduct.status === 'available' && (
                   <div className="ut-contact-quantity"><label htmlFor="ut-requested-quantity">Cantidad a solicitar</label><input id="ut-requested-quantity" type="number" min={1} max={selectedProduct.quantity} value={requestedQuantity} onChange={(e) => setRequestedQuantity(e.target.value)} />
                   <button type="button" className="ut-btn ut-whatsapp" disabled={contactingId === selectedProduct.id || Number(requestedQuantity) > selectedProduct.quantity || Number(requestedQuantity) < 1}

@@ -5,7 +5,8 @@ import App from './App.tsx'
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    void navigator.serviceWorker.register('/sw.js').then((registration) => {
+    // Versioned filename forces browsers and installed PWAs to load the new worker.
+    void navigator.serviceWorker.register('/sw-v4.js').then((registration) => {
       void registration.update()
     })
   })

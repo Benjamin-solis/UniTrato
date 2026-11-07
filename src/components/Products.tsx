@@ -257,7 +257,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
       const names = Object.fromEntries(rows.map((university) => [university.id, university.name]))
       const sellerNames = Object.fromEntries((profiles ?? []).map((profile) => [
         profile.id,
-        names[profile.university_id] ?? 'Universidad no disponible',
+        names[profile.university_id] ?? 'Usuario externo',
       ]))
       setUniversities(rows)
       setUniversityBySeller(sellerNames)
@@ -797,7 +797,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
                 <div className="ut-field"><label htmlFor="ut-last-name">Apellido</label>
                   <input id="ut-last-name" required maxLength={40} placeholder="Ej. Solís" value={profileLastName} onChange={(e) => setProfileLastName(e.target.value)} /></div>
                 <div className="ut-profile-info"><span>Correo verificado</span><strong>{userEmail || 'Sesión verificada'}</strong></div>
-                <div className="ut-profile-info"><span>Universidad</span><strong>{universityBySeller[userId ?? ''] ?? 'Universidad verificada'}</strong></div>
+                <div className="ut-profile-info"><span>Categoría</span><strong>{universityBySeller[userId ?? ''] ?? 'Usuario externo'}</strong></div>
                 <div className="ut-profile-info"><span>Reputación</span><strong>{reputation.count ? `★ ${reputation.average.toFixed(1)} · ${reputation.count} ${reputation.count === 1 ? 'reseña' : 'reseñas'}` : 'Aún sin reseñas'}</strong></div>
               </div>
               <button className="ut-btn ut-btn-primary" type="submit" disabled={profileSaving}>{profileSaving ? 'Guardando...' : 'Guardar cambios'}</button>
@@ -929,7 +929,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
                           <span className="ut-product-quantity">{product.quantity > 1 ? `${product.quantity} unidades disponibles` : '1 unidad disponible'}</span>
                           {reputationBySeller[product.seller_id] && <span className="ut-product-reputation">★ {reputationBySeller[product.seller_id].average.toFixed(1)} ({reputationBySeller[product.seller_id].count})</span>}
                           <p className="ut-product-description">{product.description || 'Sin descripción adicional.'}</p>
-                          <div className="ut-university"><span aria-hidden="true">◈</span> {universityBySeller[product.seller_id] ?? 'Universidad no disponible'}</div>
+                          <div className="ut-university"><span aria-hidden="true">◈</span> {universityBySeller[product.seller_id] ?? 'Usuario externo'}</div>
                           <button type="button" className="ut-seller ut-seller-button" onClick={() => setSelectedSellerId(product.seller_id)}><span aria-hidden="true">♙</span> Publicado por {sellerName(product.seller_id)}</button>
                           <span className="ut-product-date">Publicado el {formatDate(product.created_at)}</span>
                           {!mine && product.status === 'available' && (
@@ -1019,7 +1019,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
                 <strong className="ut-product-modal-price">${selectedProduct.price_clp.toLocaleString('es-CL')}</strong>
                 <p className="ut-product-modal-description">{selectedProduct.description || 'El vendedor no agregó una descripción adicional.'}</p>
                 <div className="ut-product-modal-university"><span aria-hidden="true">◈</span>
-                  {universityBySeller[selectedProduct.seller_id] ?? 'Universidad no disponible'}</div>
+                  {universityBySeller[selectedProduct.seller_id] ?? 'Usuario externo'}</div>
                 <button type="button" className="ut-product-modal-seller ut-seller-button" onClick={() => setSelectedSellerId(selectedProduct.seller_id)}>Publicado por <strong>{sellerName(selectedProduct.seller_id)}</strong> · Ver perfil</button>
                 <span className="ut-product-date">Publicado el {formatDate(selectedProduct.created_at)}</span>
                 <section className="ut-product-reviews" aria-labelledby="ut-product-reviews-title">
@@ -1070,7 +1070,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
               <button type="button" className="ut-product-modal-close" aria-label="Cerrar perfil" onClick={() => setSelectedSellerId(null)}>×</button>
               <div className="ut-seller-hero">
                 {sellerProfiles[selectedSellerId]?.avatar_path ? <img className="ut-seller-avatar" src={publicAvatarUrl(sellerProfiles[selectedSellerId].avatar_path!)} alt={`Foto de ${sellerName(selectedSellerId)}`} /> : <div className="ut-seller-avatar ut-seller-avatar-fallback">{sellerInitials(selectedSellerId)}</div>}
-                <div><span className="ut-kicker">VENDEDOR</span><h2 id="ut-seller-modal-title">{sellerName(selectedSellerId)}</h2><p>{universityBySeller[selectedSellerId] ?? 'Universidad verificada'}</p></div>
+                <div><span className="ut-kicker">VENDEDOR</span><h2 id="ut-seller-modal-title">{sellerName(selectedSellerId)}</h2><p>{universityBySeller[selectedSellerId] ?? 'Usuario externo'}</p></div>
               </div>
               <div className="ut-seller-rating"><strong>★ {reputationBySeller[selectedSellerId]?.average.toFixed(1) ?? '—'}</strong><span>{reviewsBySeller[selectedSellerId]?.length ?? 0} {(reviewsBySeller[selectedSellerId]?.length ?? 0) === 1 ? 'reseña' : 'reseñas'}</span></div>
               <h3>Reseñas de otros estudiantes</h3>

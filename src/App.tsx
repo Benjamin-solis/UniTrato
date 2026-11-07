@@ -11,6 +11,8 @@ interface BeforeInstallPromptEvent extends Event { prompt: () => Promise<void>; 
 const allowedDomains = [
   'miuandes.cl',
   'estudiante.uc.cl',
+  'uc.cl',
+  'alumni.uc.cl',
   'alumnos.uai.cl',
 ]
 

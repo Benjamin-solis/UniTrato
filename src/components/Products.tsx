@@ -17,6 +17,7 @@ type Product = {
   created_at: string
   imagePaths: string[]
 }
+type SellerProfile = { first_name: string | null; last_name: string | null; display_name: string | null; avatar_path: string | null }
 
 const categories = [
   'Libros', 'Tecnología', 'Ropa', 'Muebles', 'Deportes', 'Otros',
@@ -65,6 +66,9 @@ async function compressImage(file: File): Promise<File> {
 function publicImageUrl(path: string): string {
   return supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl
 }
+function publicAvatarUrl(path: string): string {
+  return supabase.storage.from('profile-avatars').getPublicUrl(path).data.publicUrl
+}
 
 type ProductsProps = { theme: 'light' | 'dark' | 'system'; onToggleTheme: () => void }
 type Reputation = { average: number; count: number }
@@ -76,6 +80,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
   const [userEmail, setUserEmail] = useState('')
   const [universities, setUniversities] = useState<{ id: string; name: string }[]>([])
   const [universityBySeller, setUniversityBySeller] = useState<Record<string, string>>({})
+  const [sellerProfiles, setSellerProfiles] = useState<Record<string, SellerProfile>>({})
   const [catalogTab, setCatalogTab] = useState<CatalogTab>('explore')
   const [activePage, setActivePage] = useState<ActivePage>('catalog')
   const [searchTerm, setSearchTerm] = useState('')
@@ -92,7 +97,10 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null)
-  const [profileName, setProfileName] = useState('')
+  const [profileFirstName, setProfileFirstName] = useState('')
+  const [profileLastName, setProfileLastName] = useState('')
+  const [profileAvatarPath, setProfileAvatarPath] = useState<string | null>(null)
+  const [avatarSaving, setAvatarSaving] = useState(false)
   const [profileSaving, setProfileSaving] = useState(false)
   const [reputation, setReputation] = useState<Reputation>({ average: 0, count: 0 })
   const [reputationBySeller, setReputationBySeller] = useState<Record<string, Reputation>>({})
@@ -209,8 +217,10 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
       setUserId(id)
       setUserEmail(data.user?.email ?? '')
       if (id) {
-        const { data: profile } = await supabase.from('profiles').select('display_name').eq('id', id).maybeSingle()
-        setProfileName(profile?.display_name ?? '')
+        const { data: profile } = await supabase.from('profiles').select('display_name, first_name, last_name, avatar_path').eq('id', id).maybeSingle()
+        setProfileFirstName(profile?.first_name ?? '')
+        setProfileLastName(profile?.last_name ?? '')
+        setProfileAvatarPath(profile?.avatar_path ?? null)
         const { data: reviews } = await supabase.from('reviews').select('rating').eq('reviewed_user_id', id)
         if (reviews?.length) setReputation({
           average: reviews.reduce((sum, review) => sum + review.rating, 0) / reviews.length,
@@ -226,7 +236,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
     async function loadUniversityLookup() {
       const [{ data: profiles, error: profilesError },
         { data: universityRows, error: universitiesError }] = await Promise.all([
-        supabase.from('profiles').select('id, university_id'),
+        supabase.from('profiles').select('id, university_id, first_name, last_name, display_name, avatar_path'),
         supabase.from('universities').select('id, name').eq('is_active', true),
       ])
 
@@ -243,6 +253,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
       ]))
       setUniversities(rows)
       setUniversityBySeller(sellerNames)
+      setSellerProfiles(Object.fromEntries((profiles ?? []).map((profile) => [profile.id, profile as SellerProfile])))
     }
     void loadUniversityLookup()
   }, [loadProducts])
@@ -257,19 +268,47 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
     setProfileSaving(true)
     setError('')
     setSuccess('')
-    const name = profileName.trim()
-    if (name.length > 60) {
-      setError('El nombre visible no puede superar los 60 caracteres.')
+    const firstName = profileFirstName.trim()
+    const lastName = profileLastName.trim()
+    const name = `${firstName} ${lastName}`.trim()
+    if (!firstName || !lastName) {
+      setError('Completa tu nombre y apellido para que otros estudiantes puedan reconocerte.')
       setProfileSaving(false)
       return
     }
-    const { error: profileError } = await supabase.from('profiles').update({ display_name: name || null }).eq('id', userId)
+    if (name.length > 80) {
+      setError('El nombre completo no puede superar los 80 caracteres.')
+      setProfileSaving(false)
+      return
+    }
+    const { error: profileError } = await supabase.from('profiles').update({ first_name: firstName, last_name: lastName, display_name: name }).eq('id', userId)
     if (profileError) setError(profileError.message)
     else {
-      setProfileName(name)
+      setProfileFirstName(firstName)
+      setProfileLastName(lastName)
       setSuccess('Perfil actualizado correctamente.')
     }
     setProfileSaving(false)
+  }
+
+  async function saveAvatar(file: File) {
+    if (!userId) return
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) { setError('La foto debe ser JPG, PNG o WebP.'); return }
+    if (file.size > MAX_IMAGE_SIZE) { setError('La foto debe pesar menos de 5 MB.'); return }
+    setAvatarSaving(true); setError('')
+    const extension = imageExtensions[file.type]
+    const path = `${userId}/${crypto.randomUUID()}.${extension}`
+    const { error: uploadError } = await supabase.storage.from('profile-avatars').upload(path, file, { contentType: file.type, upsert: false })
+    if (uploadError) { setError(uploadError.message); setAvatarSaving(false); return }
+    const { error: updateError } = await supabase.from('profiles').update({ avatar_path: path }).eq('id', userId)
+    if (updateError) { await supabase.storage.from('profile-avatars').remove([path]); setError(updateError.message) }
+    else { if (profileAvatarPath) await supabase.storage.from('profile-avatars').remove([profileAvatarPath]); setProfileAvatarPath(path); setSuccess('Foto de perfil actualizada.') }
+    setAvatarSaving(false)
+  }
+
+  function sellerName(sellerId: string): string {
+    const profile = sellerProfiles[sellerId]
+    return profile ? `${profile.first_name ?? ''} ${profile.last_name ?? ''}`.trim() || profile.display_name || 'Estudiante verificado' : 'Estudiante verificado'
   }
 
   // Filtros del catálogo: las publicaciones vendidas solo se muestran a su dueño
@@ -676,8 +715,6 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
               onClick={() => { setCatalogTab('explore'); setActivePage('catalog') }}>Explorar</button>
             <button type="button" className={activePage === 'catalog' && catalogTab === 'mine' ? 'ut-nav-active' : ''}
               onClick={() => { setCatalogTab('mine'); setActivePage('catalog') }}>Mis publicaciones</button>
-            <button type="button" className={activePage === 'settings' ? 'ut-nav-active' : ''}
-              onClick={() => setActivePage('settings')}>Mi contacto</button>
             <button type="button" className={activePage === 'profile' ? 'ut-nav-active' : ''}
               onClick={() => setActivePage('profile')}>Mi perfil</button>
           </nav>
@@ -733,17 +770,22 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
             <div className="ut-section-heading"><div><span className="ut-kicker">TU CUENTA</span>
               <h2>Mi perfil</h2><p>Personaliza cómo te ven otros estudiantes en UniTrato.</p></div></div>
             <form className="ut-panel ut-profile-panel" onSubmit={(e) => void saveProfile(e)}>
-              <div className="ut-profile-avatar" aria-hidden="true">{(profileName || 'U').charAt(0).toUpperCase()}</div>
+              <div className="ut-profile-avatar-wrap">
+                {profileAvatarPath ? <img className="ut-profile-avatar-image" src={publicAvatarUrl(profileAvatarPath)} alt="Foto de perfil" /> : <div className="ut-profile-avatar" aria-hidden="true">{(profileFirstName || 'U').charAt(0).toUpperCase()}</div>}
+                <label className="ut-avatar-upload"><span>{avatarSaving ? 'Subiendo...' : 'Cambiar foto'}</span><input type="file" accept="image/jpeg,image/png,image/webp" disabled={avatarSaving} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void saveAvatar(file) }} /></label>
+              </div>
               <div className="ut-profile-fields">
-                <div className="ut-field"><label htmlFor="ut-display-name">Nombre visible</label>
-                  <input id="ut-display-name" maxLength={60} placeholder="Ej. Benjamín Solís" value={profileName}
-                    onChange={(e) => setProfileName(e.target.value)} /></div>
+                <div className="ut-field"><label htmlFor="ut-first-name">Nombre</label>
+                  <input id="ut-first-name" required maxLength={40} placeholder="Ej. Benjamín" value={profileFirstName} onChange={(e) => setProfileFirstName(e.target.value)} /></div>
+                <div className="ut-field"><label htmlFor="ut-last-name">Apellido</label>
+                  <input id="ut-last-name" required maxLength={40} placeholder="Ej. Solís" value={profileLastName} onChange={(e) => setProfileLastName(e.target.value)} /></div>
                 <div className="ut-profile-info"><span>Correo verificado</span><strong>{userEmail || 'Sesión verificada'}</strong></div>
                 <div className="ut-profile-info"><span>Universidad</span><strong>{universityBySeller[userId ?? ''] ?? 'Universidad verificada'}</strong></div>
                 <div className="ut-profile-info"><span>Reputación</span><strong>{reputation.count ? `★ ${reputation.average.toFixed(1)} · ${reputation.count} ${reputation.count === 1 ? 'reseña' : 'reseñas'}` : 'Aún sin reseñas'}</strong></div>
               </div>
               <button className="ut-btn ut-btn-primary" type="submit" disabled={profileSaving}>{profileSaving ? 'Guardando...' : 'Guardar cambios'}</button>
             </form>
+            <div className="ut-profile-contact-section"><span className="ut-kicker">CONTACTO</span><h3>WhatsApp</h3><p>Configura tu teléfono aquí mismo para que los compradores puedan contactarte.</p><WhatsAppSettings /></div>
           </div>
         )}
 
@@ -871,6 +913,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
                           {reputationBySeller[product.seller_id] && <span className="ut-product-reputation">★ {reputationBySeller[product.seller_id].average.toFixed(1)} ({reputationBySeller[product.seller_id].count})</span>}
                           <p className="ut-product-description">{product.description || 'Sin descripción adicional.'}</p>
                           <div className="ut-university"><span aria-hidden="true">◈</span> {universityBySeller[product.seller_id] ?? 'Universidad no disponible'}</div>
+                          <div className="ut-seller"><span aria-hidden="true">♙</span> Publicado por {sellerName(product.seller_id)}</div>
                           {!mine && product.status === 'available' && (
                             <button type="button" className="ut-btn ut-whatsapp" disabled={contactingId === product.id}
                               onClick={() => void contactSeller(product)}>
@@ -959,6 +1002,7 @@ export default function Products({ theme, onToggleTheme }: ProductsProps) {
                 <p className="ut-product-modal-description">{selectedProduct.description || 'El vendedor no agregó una descripción adicional.'}</p>
                 <div className="ut-product-modal-university"><span aria-hidden="true">◈</span>
                   {universityBySeller[selectedProduct.seller_id] ?? 'Universidad no disponible'}</div>
+                <div className="ut-product-modal-seller">Publicado por <strong>{sellerName(selectedProduct.seller_id)}</strong></div>
                 {selectedProduct.seller_id !== userId && selectedProduct.status === 'available' && (
                   <div className="ut-contact-quantity"><label htmlFor="ut-requested-quantity">Cantidad a solicitar</label><input id="ut-requested-quantity" type="number" min={1} max={selectedProduct.quantity} value={requestedQuantity} onChange={(e) => setRequestedQuantity(e.target.value)} />
                   <button type="button" className="ut-btn ut-whatsapp" disabled={contactingId === selectedProduct.id || Number(requestedQuantity) > selectedProduct.quantity || Number(requestedQuantity) < 1}

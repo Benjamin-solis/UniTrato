@@ -29,10 +29,6 @@ function readableAuthError(error: { message?: unknown; code?: unknown; status?: 
   return 'No pudimos enviar el código. Revisa el correo e inténtalo nuevamente.'
 }
 
-function isExternalEmail(value: string): boolean {
-  return /^[^\s@]+@gmail\.com$/i.test(value.trim())
-}
-
 function App() {
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
   const [showInstall, setShowInstall] = useState(false)
@@ -105,8 +101,8 @@ function App() {
         return
       }
 
-      if (!profile.university_id || isExternalEmail(user.email ?? '')) {
-        setUniversity('Usuario externo')
+      if (!profile.university_id) {
+        setUniversity('Universidad no configurada')
         return
       }
 
@@ -155,8 +151,8 @@ function App() {
     const normalizedEmail = email.trim().toLowerCase()
     const domain = normalizedEmail.split('@').pop() ?? ''
 
-    if (!allowedDomains.includes(domain) && !isExternalEmail(normalizedEmail)) {
-      setMessage('Usa un correo universitario admitido o una cuenta Gmail para registrarte como externo.')
+    if (!allowedDomains.includes(domain)) {
+      setMessage('Usa un correo institucional autorizado para registrarte en UniTrato.')
       return
     }
 
@@ -247,13 +243,13 @@ function App() {
 
           <label className="auth-field-label" htmlFor="institutional-email">Correo de acceso</label>
           <input id="institutional-email" className="auth-input" type="email" required
-            placeholder="nombre@miuandes.cl o usuario@gmail.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+            placeholder="nombre@miuandes.cl" value={email} onChange={(e) => setEmail(e.target.value)} />
           <label className="auth-remember"><input type="checkbox" defaultChecked /> Mantener mi sesión iniciada en este dispositivo</label>
 
           <button className="auth-submit" disabled={loading} type="submit">
             {loading ? 'Enviando...' : 'Enviar código'}
           </button>
-          <p className="auth-card-note"><span aria-hidden="true">✓</span> Verificamos tu correo. Gmail se identifica como usuario externo.</p>
+          <p className="auth-card-note"><span aria-hidden="true">✓</span> Solo admitimos correos institucionales autorizados.</p>
         </form>
       )}
 
